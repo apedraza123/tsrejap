@@ -9,7 +9,8 @@ class Persona extends Model
 {
     use HasFactory;
 
-    protected $fillable = ['nombre', 'ci','ci_ext'];
+    protected $fillable = ['nombre', 'apellido_paterno', 'apellido_materno', 'ci', 'ci_ext'];
+
 
     public function fichas()
     {

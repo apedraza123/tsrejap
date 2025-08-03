@@ -36,12 +36,16 @@
             <a href="{{ route('consulta.index') }}" class="{{ request()->is('consulta') ? 'active' : '' }}">CONSULTA</a>
             <a href="#acerca">ACERCA DE</a>
         </div>
+          @auth
+    <div class="menu-logout">
+        <form method="POST" action="{{ route('logout') }}">
+            @csrf
+            <button type="submit" class="btn-logout">Cerrar sesión</button>
+        </form>
+    </div>
+    @endauth
     </nav>
-    <form method="POST" action="{{ route('logout') }}">
-        @csrf
-        <button type="submit">Cerrar sesión</button>
-    </form>
-    
+ 	   
 
     <!--<main>
         @yield('content')

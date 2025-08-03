@@ -15,7 +15,7 @@ class DatabaseSeeder extends Seeder
             //EstadoSeeder::class,
            // HorarioSeeder::class
            //  ServicioSeeder::class 
-           FichasDemoSeeder::class
+           //FichasDemoSeeder::class
 
         ]);
     }

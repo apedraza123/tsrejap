@@ -7,9 +7,7 @@ use App\Models\Servicio;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Barryvdh\DomPDF\Facade\Pdf;
-use App\Services\HorarioService;
-
-
+use Carbon\Carbon;
 
 class ReservaController extends Controller
 {
@@ -19,37 +17,41 @@ class ReservaController extends Controller
         return view('reserva.index', compact('servicios'));
     }
 
-   public function store(Request $request)
+    public function store(Request $request)
 {
     $request->validate([
         'nombre' => 'required|string|max:255',
-         'ci' => ['required', 'numeric', 'digits_between:7,8'], //Esto permite 7 u 8 dígitos
+        'apellido_paterno' => 'required|string|max:255',
+        'apellido_materno' => 'required|string|max:255',
+        'ci' => ['required', 'numeric', 'digits_between:7,8'],
         'fecha' => 'required|date',
         'servicio_id' => 'required|exists:servicios,id'
     ]);
 
     try {
-        // Buscar o crear persona en caso que no exista
-        $persona = \App\Models\Persona::firstOrCreate(
+        // Buscar o crear persona
+        $persona = Persona::firstOrCreate(
             ['ci' => $request->ci],
-            ['nombre' => $request->nombre]
+            [
+                'nombre' => $request->nombre,
+                'apellido_paterno' => $request->apellido_paterno,
+                'apellido_materno' => $request->apellido_materno
+            ]
         );
 
-        // Variables OUT para el SP
+        // Variables OUT
         DB::statement('SET @p_numero_ficha = 0');
         DB::statement('SET @p_estado = ""');
 
-        // Llamar al procedimiento almacenado
+        // Llamar procedimiento almacenado
         DB::statement('CALL generar_ficha(?, ?, ?, @p_numero_ficha, @p_estado)', [
             $request->servicio_id,
             $request->fecha,
             $persona->id
         ]);
 
-        // Obtener valores de salida
         $resultado = DB::select('SELECT @p_numero_ficha AS numero_ficha, @p_estado AS estado')[0];
 
-        // Validar resultado del SP
         if ($resultado->estado === 'YA_RESERVADO') {
             return back()->with('error', 'Ya tienes una ficha pendiente para este servicio.');
         }
@@ -57,53 +59,85 @@ class ReservaController extends Controller
         if ($resultado->estado === 'LIMITE_REBASADO') {
             return back()->with('error', 'No hay cupos disponibles para esta fecha.');
         }
-        //Servicoo Horario
-      //  if (!HorarioService::sePuedeReservarAhora()) {
-    //return back()->with('error', 'Las reservas solo pueden realizarse dentro del horario de atención.');
-//}
 
-        // Caso OK
-        return back()->with([
-            'success' => 'Reserva registrada correctamente.',
+        // Nombre completo para pasar al PDF
+        $nombreCompleto = trim($request->nombre . ' ' . $request->apellido_paterno . ' ' . $request->apellido_materno);
+
+        // Guardar datos en sesión (más seguro)
+        session([
             'numeroFicha' => $resultado->numero_ficha,
-            'servicio' => \App\Models\Servicio::find($request->servicio_id)->nombre,
+            'servicio' => Servicio::find($request->servicio_id)->nombre,
             'fecha' => $request->fecha,
-            'nombre' => $request->nombre,
+            'nombre' => $nombreCompleto,
             'ci' => $request->ci
         ]);
+
+        // Solo enviamos mensaje de éxito
+        return back()->with('success', 'Reserva registrada correctamente.');
 
     } catch (\Exception $e) {
         return back()->with('error', 'Ocurrió un error: ' . $e->getMessage());
     }
 }
 
-
-
-public function fechasLlenas($id)
+   public function fechasLlenas($id)
 {
-    // Aqui se obtienes las fechas desde la base de datos según el servicio
-    // Si tienes tabla 'fichas' con columna 'fecha_reserva':
-    $fechas = \DB::table('fichas')
+    $fechasLlenas = \DB::table('fichas')
         ->select('fecha_reserva')
         ->where('servicio_id', $id)
         ->groupBy('fecha_reserva')
-        ->havingRaw('COUNT(*) >= 300') // Fechas con 300 o más registros
+        ->havingRaw('COUNT(*) >= 300')
         ->pluck('fecha_reserva');
 
-    return response()->json($fechas);
+    return response()->json($fechasLlenas);
 }
-    
-    public function exportPDF(Request $request)
+
+// Fechas azules (bloqueadas por horario)
+public function fechasAzules()
 {
+    $diasBloqueados = \DB::table('horarios')
+        ->where('horario_disponible', 0)
+        ->pluck('dia_semana')
+        ->toArray();
+
+    $fechasAzul = [];
+    $hoy = \Carbon\Carbon::today();
+    for ($i = 0; $i < 60; $i++) {
+        $fecha = $hoy->copy()->addDays($i);
+        $nombreDia = ucfirst($fecha->locale('es')->isoFormat('dddd'));
+        if (in_array($nombreDia, $diasBloqueados)) {
+            $fechasAzul[] = $fecha->toDateString();
+        }
+    }
+    return response()->json($fechasAzul);
+}
+
+    
+
+    public function exportPDF(Request $request)
+   {
+    // Buscar persona por CI
+    $persona = Persona::where('ci', $request->ci)->first();
+
+    if (!$persona) {
+        return back()->with('error', 'No se encontró la persona con el CI proporcionado.');
+    }
+
+    // Armar nombre completo
+    $nombreCompleto = trim("{$persona->nombre} {$persona->apellido_paterno} {$persona->apellido_materno}");
+
+    // Datos para la vista
     $data = [
         'numeroFicha' => $request->numero,
         'servicio' => $request->servicio,
         'fecha' => $request->fecha,
-        'nombre' => $request->nombre,
-        'ci' => $request->ci // Ya viene concatenado desde store()
+        'nombre_completo' => $nombreCompleto,
+        'ci' => $persona->ci
     ];
 
+    // Generar PDF
     $pdf = Pdf::loadView('pdf.ficha', $data);
-    return $pdf->download('Ficha-'.$request->numero.'.pdf');
+
+    return $pdf->download('Ficha-' . $request->numero . '.pdf');
 }
 }

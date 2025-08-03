@@ -75,6 +75,17 @@
     <label for="nombre">Nombre</label>
     <input type="text" id="nombre" name="nombre" disabled required>
 </div>
+<!-- Apellido Paterno -->
+<div class="form-group">
+    <label for="apellido_paterno">Apellido Paterno</label>
+    <input type="text" id="apellido_paterno" name="apellido_paterno" disabled required>
+</div>
+
+<!-- Apellido Materno -->
+<div class="form-group">
+    <label for="apellido_materno">Apellido Materno</label>
+    <input type="text" id="apellido_materno" name="apellido_materno" disabled required>
+</div>
 
 <div class="form-group">
     <label for="ci">CI</label>
@@ -127,6 +138,8 @@ document.addEventListener('DOMContentLoaded', function() {
     const servicioSelect = document.getElementById('servicio_id');
     const requisitosContainer = document.getElementById('requisitos-container');
     const nombreInput = document.getElementById('nombre');
+    const apellidoPaternoInput = document.getElementById('apellido_paterno');
+    const apellidoMaternoInput = document.getElementById('apellido_materno');
     const ciInput = document.getElementById('ci');
     const ciExtInput = document.getElementById('ci_ext');
     const fechaContainer = document.getElementById('fecha-container');
@@ -134,6 +147,7 @@ document.addEventListener('DOMContentLoaded', function() {
     const btnRegistrar = document.getElementById('btn-registrar');
 
     let fechasBloqueadas = [];
+    let fechasAzul = [];
 
     // Inicializa Flatpickr
     const calendario = flatpickr(fechaInput, {
@@ -144,6 +158,9 @@ document.addEventListener('DOMContentLoaded', function() {
             const fechaISO = dayElem.dateObj.toISOString().split('T')[0];
             if (fechasBloqueadas.includes(fechaISO)) {
                 dayElem.style.backgroundColor = 'red';
+                dayElem.style.color = 'white';
+            } else if (fechasAzul.includes(fechaISO)) {
+                dayElem.style.backgroundColor = 'blue';
                 dayElem.style.color = 'white';
             }
         }
@@ -191,7 +208,7 @@ document.addEventListener('DOMContentLoaded', function() {
                 chk.addEventListener('change', validarRequisitos);
             });
 
-            // Bloquear fechas llenas desde el backend
+            // ---- USAR PROMISE.ALL para fechas bloqueadas y azules ----
             cargarFechasBloqueadas(this.value);
         } else {
             requisitosContainer.style.display = 'none';
@@ -206,28 +223,35 @@ document.addEventListener('DOMContentLoaded', function() {
 
         if (todosMarcados) {
             nombreInput.disabled = false;
+            apellidoPaternoInput.disabled = false;
+            apellidoMaternoInput.disabled = false;
             ciInput.disabled = false;
             fechaContainer.style.display = 'block';
         } else {
             nombreInput.disabled = true;
+            apellidoPaternoInput.disabled = true;
+            apellidoMaternoInput.disabled = true;
             ciInput.disabled = true;
             fechaContainer.style.display = 'none';
             btnRegistrar.disabled = true;
         }
     }
 
+   // ----------- PROMISE.ALL PARA CARGA DE FECHAS -----------
     function cargarFechasBloqueadas(servicioId) {
-        fetch(`/servicio/fechas-llenas/${servicioId}`)
-            .then(response => response.json())
-            .then(fechas => {
-                fechasBloqueadas = fechas;
-                calendario.set('disable', fechas);
-            });
+        Promise.all([
+            fetch(`/servicio/fechas-llenas/${servicioId}`).then(r => r.json()),
+            fetch('/servicio/fechas-azules').then(r => r.json())
+        ]).then(([fechasLlenas, fechasAzu]) => {
+            fechasBloqueadas = fechasLlenas;
+            fechasAzul = fechasAzu;
+            calendario.set('disable', fechasBloqueadas.concat(fechasAzul));
+        });
     }
 
     // Validación CI de 7 a 8 digitos antes de enviar
     btnRegistrar.addEventListener('click', function(e) {
-        if (!/^\d{8}$/.test(ciInput.value)) {
+        if (!/^\d{7,8}$/.test(ciInput.value)) {
             e.preventDefault();
             Swal.fire({
                 icon: 'error',

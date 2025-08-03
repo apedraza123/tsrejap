@@ -21,7 +21,7 @@
         <p><strong>Número de Ficha:</strong> {{ $numeroFicha }}</p>
         <p><strong>Servicio:</strong> {{ $servicio }}</p>
         <p><strong>Fecha:</strong> {{ $fecha }}</p>
-        <p><strong>Nombre:</strong> {{ $nombre }}</p>
+        <p><strong>Nombre Completo:</strong> {{ $nombre_completo }}</p>
         <p><strong>CI:</strong> {{ $ci }}</p>
 
     </div>

@@ -41,5 +41,9 @@ Route::get('/consulta', [ConsultaController::class, 'index'])->name('consulta.in
 Route::post('/consulta', [ConsultaController::class, 'buscar'])->name('consulta.buscar');
 
 
-Route::get('/servicio/fechas-llenas/{id}', [ReservaController::class, 'fechasLlenas'])->name('servicio.fechasLlenas');
+//Route::get('/servicio/fechas-llenas/{id}', [ReservaController::class, 'fechasLlenas'])->name('servicio.fechasLlenas');
 Route::get('/reserva/pdf', [App\Http\Controllers\ReservaController::class, 'exportPDF'])->name('reserva.pdf');
+Route::get('/servicio/fechas-llenas/{servicioId}', [ReservaController::class, 'fechasLlenas']);
+Route::get('/servicio/fechas-azules', [ReservaController::class, 'fechasAzules']);
+
+

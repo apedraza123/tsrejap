@@ -13,7 +13,7 @@
         <!-- Resultado de la búsqueda -->
         <div class="result-section" style="margin-top: 20px;">
             <h2>Resultado de la Búsqueda</h2>
-            <p><strong>Nombre:</strong> {{ $persona->nombre }}</p>
+            <p><strong>Nombre Completo:</strong> {{ $persona->nombre }} {{ $persona->apellido_paterno }} {{ $persona->apellido_materno }}</p>
             <p><strong>CI:</strong> {{ $persona->ci }}@if(!empty($persona->ci_ext))-{{ $persona->ci_ext }}@endif</p>
             <p><strong>Servicio:</strong> {{ $ficha->servicio->nombre }}</p>
             <p><strong>Fecha de Reserva:</strong> {{ $ficha->fecha_reserva }}</p>

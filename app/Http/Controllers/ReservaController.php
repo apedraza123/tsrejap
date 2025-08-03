@@ -11,13 +11,19 @@ use Carbon\Carbon;
 
 class ReservaController extends Controller
 {
-    public function index()
-    {
-        $servicios = Servicio::all();
-        return view('reserva.index', compact('servicios'));
-    }
+   public function index(Request $request)
+{
+    // Recibe los datos para SweetAlert (o null si no hay)
+    $datosSweet = session('datosSweet');
 
-    public function store(Request $request)
+    // Limpiar solo después de usarlos
+    $request->session()->forget(['numeroFicha', 'servicio', 'fecha', 'nombre', 'ci', 'success', 'error', 'datosSweet']);
+
+    $servicios = Servicio::all();
+    return view('reserva.index', compact('servicios', 'datosSweet'));
+}
+
+public function store(Request $request)
 {
     $request->validate([
         'nombre' => 'required|string|max:255',
@@ -63,22 +69,31 @@ class ReservaController extends Controller
         // Nombre completo para pasar al PDF
         $nombreCompleto = trim($request->nombre . ' ' . $request->apellido_paterno . ' ' . $request->apellido_materno);
 
-        // Guardar datos en sesión (más seguro)
-        session([
+        // Guardar datos para el SweetAlert
+        $datosSweet = [
             'numeroFicha' => $resultado->numero_ficha,
             'servicio' => Servicio::find($request->servicio_id)->nombre,
             'fecha' => $request->fecha,
             'nombre' => $nombreCompleto,
             'ci' => $request->ci
-        ]);
+        ];
 
-        // Solo enviamos mensaje de éxito
-        return back()->with('success', 'Reserva registrada correctamente.');
+        // Redirigir y pasar los datos
+        return redirect()
+            ->route('reserva.index')
+            ->with('numeroFicha', $resultado->numero_ficha)
+            ->with('datosSweet', $datosSweet)
+            ->with('success', 'Reserva registrada correctamente.');
+
+       return redirect()
+            ->route('reserva.index')
+            ->with('datosSweet', $datosSweet);
 
     } catch (\Exception $e) {
         return back()->with('error', 'Ocurrió un error: ' . $e->getMessage());
     }
 }
+
 
    public function fechasLlenas($id)
 {

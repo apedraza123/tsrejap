@@ -271,17 +271,17 @@ document.addEventListener('DOMContentLoaded', function() {
 
 
 </script>
-@if(session('numeroFicha'))
+@if(!empty($datosSweet))
 <script src="https://cdn.jsdelivr.net/npm/sweetalert2@11"></script>
 <script>
 Swal.fire({
     title: '¡Reserva Exitosa!',
     html: `
-        <p><strong>Número de Ficha:</strong> {{ session('numeroFicha') }}</p>
-        <p><strong>Servicio:</strong> {{ session('servicio') }}</p>
-        <p><strong>Fecha:</strong> {{ session('fecha') }}</p>
-        <p><strong>Nombre:</strong> {{ session('nombre') }}</p>
-        <p><strong>CI:</strong> {{ session('ci') }}</p>
+        <p><strong>Número de Ficha:</strong> {{ $datosSweet['numeroFicha'] }}</p>
+        <p><strong>Servicio:</strong> {{ $datosSweet['servicio'] }}</p>
+        <p><strong>Fecha:</strong> {{ $datosSweet['fecha'] }}</p>
+        <p><strong>Nombre:</strong> {{ $datosSweet['nombre'] }}</p>
+        <p><strong>CI:</strong> {{ $datosSweet['ci'] }}</p>
     `,
     icon: 'success',
     confirmButtonText: 'Descargar PDF',
@@ -289,7 +289,7 @@ Swal.fire({
     cancelButtonText: 'Cerrar'
 }).then((result) => {
     if (result.isConfirmed) {
-        const url = `/reserva/pdf?servicio=${encodeURIComponent("{{ session('servicio') }}")}&numero=${encodeURIComponent("{{ session('numeroFicha') }}")}&fecha=${encodeURIComponent("{{ session('fecha') }}")}&nombre=${encodeURIComponent("{{ session('nombre') }}")}&ci=${encodeURIComponent("{{ session('ci') }}")}`;
+        const url = `/reserva/pdf?servicio={{ urlencode($datosSweet['servicio']) }}&numero={{ urlencode($datosSweet['numeroFicha']) }}&fecha={{ urlencode($datosSweet['fecha']) }}&nombre={{ urlencode($datosSweet['nombre']) }}&ci={{ urlencode($datosSweet['ci']) }}`;
         window.open(url, '_blank');
     }
 });

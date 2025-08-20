@@ -4,6 +4,7 @@ namespace App\Http\Controllers;
 
 use App\Models\Persona;
 use App\Models\Servicio;
+use App\Models\DiaBloqueado;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Barryvdh\DomPDF\Facade\Pdf;
@@ -19,8 +20,11 @@ class ReservaController extends Controller
     // Limpiar solo después de usarlos
     $request->session()->forget(['numeroFicha', 'servicio', 'fecha', 'nombre', 'ci', 'success', 'error', 'datosSweet']);
 
+    // Traer los días bloqueados
+    $diasBloqueados = DiaBloqueado::pluck('fecha')->toArray();
+
     $servicios = Servicio::all();
-    return view('reserva.index', compact('servicios', 'datosSweet'));
+    return view('reserva.index', compact('servicios', 'datosSweet', 'diasBloqueados'));
 }
 
 public function store(Request $request)

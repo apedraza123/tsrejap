@@ -324,3 +324,115 @@ h2 {
     padding: 10px;
     }
 }
+
+/* Estilo para el título */
+.titulo-tabla {
+    font-size: 1.25rem; /* text-xl */
+    font-weight: 700; /* font-bold */
+    margin-bottom: 0.5rem; /* mb-2 */
+    color: #1f2937; /* gray-800 */
+}
+
+/* Estilo para la tabla */
+.tabla-fichas {
+    width: 100%;
+    border-collapse: collapse;
+    margin-top: 0;
+}
+
+
+
+/* Estilos para el título */
+/* Contenedor principal - asegura el flujo vertical */
+.contenedor-principal {
+    display: block;
+    width: 100%;
+}
+
+/* Título de la sección - fuerza salto de línea */
+.titulo-seccion-tabla {
+    display: block;
+    width: 100%;
+    font-size: 1.25rem;
+    font-weight: bold;
+    margin-bottom: 0.5rem;
+    clear: both; /* Asegura que no haya elementos flotantes a los lados */
+}
+
+/* Contenedor de la tabla */
+.contenedor-tabla-scroll {
+    display: block;
+    width: 100%;
+    overflow-x: auto;
+    clear: both; /* Fuerza posición debajo del título */
+}
+
+/* Estilos para la tabla */
+.tabla-datos {
+    width: 100%;
+    border-collapse: collapse;
+    margin-top: 0;
+    min-width: 600px;
+}
+
+/* Reset de estilos flotantes */
+.tabla-datos, .titulo-seccion-tabla, .contenedor-tabla-scroll {
+    float: none;
+    display: block;
+}
+
+/* Estilos para celdas */
+.tabla-fichas th,
+.tabla-fichas td {
+    padding: 0.5rem 1rem; /* py-2 px-4 */
+    border: 1px solid #e5e7eb; /* border-gray-200 */
+    text-align: left;
+    vertical-align: top;
+}
+
+/* Estilo para el encabezado */
+.tabla-fichas th {
+    background-color: #f3f4f6; /* bg-gray-100 */
+    font-weight: 600;
+}
+
+/* Efecto hover para filas */
+.tabla-fichas tbody tr:hover {
+    background-color: #f9fafb; /* bg-gray-50 */
+}
+
+/* Badges para estados */
+.badge-estado {
+    display: inline-block;
+    padding: 0.25rem 0.5rem;
+    border-radius: 9999px;
+    font-size: 0.75rem;
+    font-weight: 500;
+}
+
+.badge-estado.atendido {
+    background-color: #d1fae5; /* bg-green-100 */
+    color: #065f46; /* text-green-800 */
+}
+
+.badge-estado.pendiente {
+    background-color: #fef3c7; /* bg-yellow-100 */
+    color: #92400e; /* text-yellow-800 */
+}
+
+/* Estilo para enlace Ver */
+.enlace-ver {
+    color: #2563eb; /* text-blue-600 */
+    text-decoration: underline;
+}
+
+.enlace-ver:hover {
+    color: #1e40af; /* text-blue-800 */
+    text-decoration: none;
+}
+
+/* Mensaje cuando no hay registros */
+.mensaje-sin-registros {
+    color: #6b7280; /* text-gray-500 */
+    margin-top: 0;
+}

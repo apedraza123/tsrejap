@@ -149,8 +149,11 @@ document.addEventListener('DOMContentLoaded', function() {
     let fechasBloqueadas = [];
     let fechasAzul = [];
 
+    // Pasamos el array desde PHP a JS
+    const diasBloqueados = @json($diasBloqueados);
+
     // Inicializa Flatpickr
-    const calendario = flatpickr(fechaInput, {
+    /*const calendario = flatpickr(fechaInput, {
         dateFormat: 'Y-m-d',
         minDate: 'today',
         disable: [],
@@ -164,6 +167,21 @@ document.addEventListener('DOMContentLoaded', function() {
                 dayElem.style.color = 'white';
             }
         }
+    });*/
+    flatpickr("#fecha", {
+        dateFormat: "Y-m-d",
+        minDate: 'today',
+        locale: "es",
+        disable: [
+            function(date) {
+                // Deshabilitar sábados y domingos
+                if(date.getDay() === 0 || date.getDay() === 6) return true;
+
+                // Deshabilitar días bloqueados
+                const formatted = date.toISOString().slice(0,10); // YYYY-MM-DD
+                return diasBloqueados.includes(formatted);
+            }
+        ]
     });
 
     // Mostrar campo ci_ext solo si hay valor en CI

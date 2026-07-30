@@ -44,6 +44,6 @@ class CancelarFichasVencidas extends Command
                 'updated_at' => now()
             ]);
 
-        $this->info("✅ Fichas actualizadas: {$affected}");
+        $this->info(" Fichas actualizadas: {$affected}");
     }
 }

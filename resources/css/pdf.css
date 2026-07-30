@@ -1,0 +1,43 @@
+/* public/css/pdf.css */
+
+/* DomPDF funciona mejor con CSS simple */
+* { box-sizing: border-box; }
+
+body{
+  font-family: Arial, Helvetica, sans-serif;
+  margin: 0;
+  padding: 40px 0;
+  text-align: center;
+}
+
+.container{
+  width: 550px;             /* ancho fijo como tu maqueta */
+  margin: 0 auto;           /* centra el recuadro */
+  border: 2px solid #000;   /* borde del recuadro */
+  padding: 24px 26px;
+}
+
+.logo{
+  margin-bottom: 12px;
+}
+
+h2{
+  margin: 8px 0 18px;
+  font-size: 26px;
+}
+
+p{
+  margin: 8px 0;
+  font-size: 16px;
+  line-height: 1.35;
+  text-align: center;
+}
+
+.lbl{ font-weight: bold; }
+
+.small{
+  margin-top: 14px;
+  font-size: 12px;
+  line-height: 1.3;
+  word-break: break-word;
+}

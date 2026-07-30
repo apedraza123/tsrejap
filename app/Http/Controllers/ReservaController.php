@@ -1,162 +1,327 @@
 <?php
 
-namespace App\Http\Controllers;
+namespace App\Http\Controllers\Public;
 
+use App\Http\Controllers\Controller;
+use App\Http\Requests\StorePreReservaRequest;
 use App\Models\Persona;
 use App\Models\Servicio;
-use App\Models\DiaBloqueado;
+use App\Models\Ficha;
+use App\Models\TipoPersona;
+use App\Models\Feriado;
+use App\Models\EventoCalendario;
+use App\Models\TipoDocumento;
+use App\Models\WorkdayRule;
+use App\Services\PreReservaService;
+use App\Exceptions\PreReservaExistenteException;
+use App\Exceptions\CupoNoDisponibleException;
+use App\Exceptions\UsuarioBloqueoTemporalException;
 use Illuminate\Http\Request;
+use Illuminate\Http\RedirectResponse;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Log;
 use Barryvdh\DomPDF\Facade\Pdf;
 use Carbon\Carbon;
 
 class ReservaController extends Controller
 {
-   public function index(Request $request)
-{
-    // Recibe los datos para SweetAlert (o null si no hay)
-    $datosSweet = session('datosSweet');
+    public function __construct(
+        private PreReservaService $preReservaService
+    ) {}
 
-    // Limpiar solo después de usarlos
-    $request->session()->forget(['numeroFicha', 'servicio', 'fecha', 'nombre', 'ci', 'success', 'error', 'datosSweet']);
+    public function index(Request $request)
+    {
+        $datosSweet = $request->session()->pull('datosSweet');
 
-    // Traer los días bloqueados
-    $diasBloqueados = DiaBloqueado::pluck('fecha')->toArray();
-
-    $servicios = Servicio::all();
-    return view('reserva.index', compact('servicios', 'datosSweet', 'diasBloqueados'));
-}
-
-public function store(Request $request)
-{
-    $request->validate([
-        'nombre' => 'required|string|max:255',
-        'apellido_paterno' => 'required|string|max:255',
-        'apellido_materno' => 'required|string|max:255',
-        'ci' => ['required', 'numeric', 'digits_between:7,8'],
-        'fecha' => 'required|date',
-        'servicio_id' => 'required|exists:servicios,id'
-    ]);
-
-    try {
-        // Buscar o crear persona
-        $persona = Persona::firstOrCreate(
-            ['ci' => $request->ci],
-            [
-                'nombre' => $request->nombre,
-                'apellido_paterno' => $request->apellido_paterno,
-                'apellido_materno' => $request->apellido_materno
-            ]
-        );
-
-        // Variables OUT
-        DB::statement('SET @p_numero_ficha = 0');
-        DB::statement('SET @p_estado = ""');
-
-        // Llamar procedimiento almacenado
-        DB::statement('CALL generar_ficha(?, ?, ?, @p_numero_ficha, @p_estado)', [
-            $request->servicio_id,
-            $request->fecha,
-            $persona->id
+        $request->session()->forget([
+            'numeroFicha', 'servicio', 'fecha', 'nombre', 'ci', 'ci_numero',
+            'success', 'error'
         ]);
 
-        $resultado = DB::select('SELECT @p_numero_ficha AS numero_ficha, @p_estado AS estado')[0];
+        $fichas = Ficha::with(['servicio', 'estado', 'operadorAsignado'])
+                       ->orderBy('fecha_reserva')
+                       ->get();
 
-        if ($resultado->estado === 'YA_RESERVADO') {
-            return back()->with('error', 'Ya tienes una ficha pendiente para este servicio.');
+        // ==========================================
+        // LÓGICA BLINDADA PARA DÍAS BLOQUEADOS (INDEX)
+        // ==========================================
+        $eventos = EventoCalendario::whereIn('tipo', ['bloqueo', 'desbloqueo'])
+            ->orderBy('id', 'asc')
+            ->get(['fecha', 'tipo', 'motivo']);
+
+        $estados = [];
+        foreach ($eventos as $ev) {
+            $f = Carbon::parse($ev->fecha)->toDateString();
+            $estados[$f] = ['tipo' => $ev->tipo, 'motivo' => $ev->motivo];
         }
 
-        if ($resultado->estado === 'LIMITE_REBASADO') {
-            return back()->with('error', 'No hay cupos disponibles para esta fecha.');
+        $diasBloqueados = [];
+        $diasDesbloqueadosArray = [];
+        
+        foreach ($estados as $f => $data) {
+            if ($data['tipo'] === 'bloqueo') {
+                $diasBloqueados[$f] = $data['motivo'] ?: 'Día deshabilitado por administración';
+            } else {
+                $diasDesbloqueadosArray[] = $f;
+            }
         }
+        
+        $diasBloqueados = (object) $diasBloqueados;
+        // ==========================================
 
-        // Nombre completo para pasar al PDF
-        $nombreCompleto = trim($request->nombre . ' ' . $request->apellido_paterno . ' ' . $request->apellido_materno);
+        $servicios            = Servicio::all();
+        $diasBloqueadosSemana = [0, 6];
 
-        // Guardar datos para el SweetAlert
-        $datosSweet = [
-            'numeroFicha' => $resultado->numero_ficha,
-            'servicio' => Servicio::find($request->servicio_id)->nombre,
-            'fecha' => $request->fecha,
-            'nombre' => $nombreCompleto,
-            'ci' => $request->ci
-        ];
+        $tiposPersonas = TipoPersona::where('activo', true)
+                                ->orderBy('prioridad', 'asc')
+                                ->get();
 
-        // Redirigir y pasar los datos
-        return redirect()
-            ->route('reserva.index')
-            ->with('numeroFicha', $resultado->numero_ficha)
-            ->with('datosSweet', $datosSweet)
-            ->with('success', 'Reserva registrada correctamente.');
+        $tiposDocumentos = TipoDocumento::where('activo', true)->get();
+                
+        // --- NUEVA LÓGICA DE CAPACIDAD DINÁMICA ---
+        $servicioId = $servicios->first()->id ?? null;
+        $fechasLlenas = $servicioId ? $this->calcularFechasLlenas($servicioId) : [];
 
-       return redirect()
-            ->route('reserva.index')
-            ->with('datosSweet', $datosSweet);
+        return view('reserva.index', [
+            'fichas'               => $fichas,
+            'servicios'            => $servicios,
+            'tiposPersonas'        => $tiposPersonas,
+            'tiposDocumentos'      => $tiposDocumentos,
+            'datosSweet'           => $datosSweet,
+            'diasBloqueados'       => $diasBloqueados,
+            'diasDesbloqueados'    => $diasDesbloqueadosArray,
+            'diasBloqueadosSemana' => $diasBloqueadosSemana,
+            'fechasLlenas'         => $fechasLlenas,
+        ]);
+    }   
 
-    } catch (\Exception $e) {
-        return back()->with('error', 'Ocurrió un error: ' . $e->getMessage());
+    public function store(StorePreReservaRequest $request): RedirectResponse
+    {
+        try {
+            $datos = array_merge(
+                $request->validated(),
+                [
+                    'ip_address' => $request->ip(),
+                    'user_agent' => (string) $request->userAgent(),
+                ]
+            );
+
+            $preReserva = $this->preReservaService->crear($datos);
+
+            return redirect()->route('otp.mostrar', [
+                'uuid' => $preReserva->uuid,
+            ]);
+
+        } catch (
+            PreReservaExistenteException|
+            CupoNoDisponibleException|
+            UsuarioBloqueoTemporalException $e
+        ) {
+            return back()
+                ->withInput()
+                ->with('error', $e->getMessage());
+
+        } catch (\Throwable $e) {
+            Log::error('Error en ReservaController@store', [
+                'message' => $e->getMessage(),
+                'ip'      => $request->ip(),
+                'ci'      => $request->input('ci'),
+            ]);
+
+            return back()
+                ->withInput()
+                ->with('error', 'Ocurrió un error inesperado. Por favor, inténtelo de nuevo.');
+        }
     }
-}
 
-
-   public function fechasLlenas($id)
-{
-    $fechasLlenas = \DB::table('fichas')
-        ->select('fecha_reserva')
-        ->where('servicio_id', $id)
-        ->groupBy('fecha_reserva')
-        ->havingRaw('COUNT(*) >= 300')
-        ->pluck('fecha_reserva');
-
-    return response()->json($fechasLlenas);
-}
-
-// Fechas azules (bloqueadas por horario)
-public function fechasAzules()
-{
-    $diasBloqueados = \DB::table('horarios')
-        ->where('horario_disponible', 0)
-        ->pluck('dia_semana')
-        ->toArray();
-
-    $fechasAzul = [];
-    $hoy = \Carbon\Carbon::today();
-    for ($i = 0; $i < 60; $i++) {
-        $fecha = $hoy->copy()->addDays($i);
-        $nombreDia = ucfirst($fecha->locale('es')->isoFormat('dddd'));
-        if (in_array($nombreDia, $diasBloqueados)) {
-            $fechasAzul[] = $fecha->toDateString();
-        }
+    public function fechasLlenas($id)
+    {
+        $fechasLlenas = $this->calcularFechasLlenas($id);
+        return response()->json($fechasLlenas);
     }
-    return response()->json($fechasAzul);
-}
 
-    
+    public function fechasAzules()
+    {
+        $diasBloqueados = DB::table('horarios')
+            ->where('horario_disponible', 0)
+            ->pluck('dia_semana')
+            ->toArray();
+
+        $fechasAzul = [];
+        $hoy = Carbon::today();
+        for ($i = 0; $i < 60; $i++) {
+            $fecha = $hoy->copy()->addDays($i);
+            $nombreDia = ucfirst($fecha->locale('es')->isoFormat('dddd'));
+            if (in_array($nombreDia, $diasBloqueados)) {
+                $fechasAzul[] = $fecha->toDateString();
+            }
+        }
+        return response()->json($fechasAzul);
+    }
+
+    public function estadoFechas($servicioId = null)
+    {
+        $eventos = EventoCalendario::whereIn('tipo', ['bloqueo', 'desbloqueo'])
+            ->orderBy('id', 'asc')
+            ->get(['fecha', 'tipo', 'motivo']);
+
+        $estados = [];
+        foreach ($eventos as $ev) {
+            $f = Carbon::parse($ev->fecha)->toDateString();
+            $estados[$f] = [
+                'tipo' => $ev->tipo,
+                'motivo' => $ev->motivo
+            ];
+        }
+
+        $fechasBloqueadas    = [];
+        $fechasDesbloqueadas = [];
+        
+        foreach ($estados as $f => $data) {
+            if ($data['tipo'] === 'bloqueo') {
+                $fechasBloqueadas[$f] = $data['motivo'] ?: 'Día deshabilitado por administración';
+            } else {
+                $fechasDesbloqueadas[] = $f;
+            }
+        }
+
+        $feriados = Feriado::all()->map(function ($f) {
+            $d = Carbon::parse($f->fecha);
+            return $f->recurrente ? $d->format('m-d') : $d->toDateString();
+        })->values()->toArray();
+
+        $fechasLlenas = $this->calcularFechasLlenas($servicioId);
+
+        return response()->json([
+            'fechasLlenas'         => $fechasLlenas,
+            'fechasBloqueadas'     => (object) $fechasBloqueadas, 
+            'fechasDesbloqueadas'  => array_values($fechasDesbloqueadas),
+            'feriados'             => $feriados,
+            'diasBloqueadosSemana' => [0, 6],
+        ]);
+    }
+
+    public function requisitosPorServicio($servicioId)
+    {
+        $servicio = Servicio::with(['requisitos' => function ($q) {
+            $q->where('requisitos.activo', 1)
+              ->orderBy('requisitos.nombre', 'asc');
+        }])->findOrFail($servicioId);
+
+        return response()->json(
+            $servicio->requisitos
+                ->unique(fn($r) => mb_strtolower(trim($r->nombre))) 
+                ->map(fn($r) => [
+                    'id' => $r->id,
+                    'nombre' => $r->nombre,
+                ])
+                ->values()
+        );
+    }
+
+    public function updateEstado(Request $request, $fichaId)
+    {
+        $ficha = Ficha::findOrFail($fichaId);
+        $operadorActualId = auth()->id();
+
+        if ($ficha->operador_asignado_id && $ficha->operador_asignado_id != $operadorActualId) {
+            return back()->with('error', 'No puedes cambiar el estado de esta ficha.');
+        }
+
+        if (auth()->user()->role === 'admin') {
+            $ficha->estado_id = $request->estado_id;
+            $ficha->save();
+            return back()->with('success', 'Actualizado por admin.');
+        }
+
+        if (!$ficha->operador_asignado_id) {
+            $ficha->operador_asignado_id = $operadorActualId;
+        }
+
+        $ficha->estado_id = $request->estado_id;
+        $ficha->save();
+
+        return back()->with('success', 'Actualizado correctamente.');
+    }
 
     public function exportPDF(Request $request)
-   {
-    // Buscar persona por CI
-    $persona = Persona::where('ci', $request->ci)->first();
+    {
+        $request->validate([
+            'ci'               => ['required', 'string', 'regex:/^[A-Za-z0-9\-\s]+$/', 'max:30'],
+            'numero'           => ['required'], 
+            'fecha'            => ['required', 'date'],
+            'servicio'         => ['nullable', 'string'],
+            'codigo_apostilla' => ['nullable', 'string'],
+        ]);
 
-    if (!$persona) {
-        return back()->with('error', 'No se encontró la persona con el CI proporcionado.');
+        $ciLimpio = $request->ci;
+        if (str_contains($ciLimpio, '-')) {
+            $partes = explode('-', $ciLimpio);
+            $ciLimpio = trim($partes[0]);
+        } else {
+            $ciLimpio = trim($ciLimpio);
+        }
+
+        $persona = Persona::with('tipoDocumento')->where('ci', $ciLimpio)->first();
+        if (!$persona) return back()->with('error', 'No se encontró el registro de la persona.');
+
+        $soloNumero = preg_replace('/[^0-9]/', '', $request->numero);
+
+        $ficha = Ficha::with(['servicio', 'tipoPersona'])
+            ->where('persona_id', $persona->id)
+            ->whereDate('fecha_reserva', $request->fecha)
+            ->where('numero_ficha', $soloNumero)
+            ->latest('id')
+            ->first();
+
+        if (!$ficha) return back()->with('error', 'Ficha no localizada para la fecha indicada.');
+
+        $dt = Carbon::parse($request->fecha)->locale('es');
+        $fechaBonita = ucfirst($dt->isoFormat('dddd')) . ', ' . $dt->isoFormat('DD [de] MMMM [de] YYYY');
+
+        $sigla = $ficha->tipoPersona->sigla ?? $ficha->tipo_persona ?? 'G';
+        $codigoFichaFinal = $ficha->codigo_completo ?? ($sigla . '-' . $ficha->numero_ficha);
+
+        $data = [
+            'numeroFicha'      => $codigoFichaFinal, 
+            'servicio'         => $ficha->servicio->nombre ?? $request->servicio,
+            'fecha'            => $fechaBonita,
+            'nombre_completo'  => trim("{$persona->nombre} {$persona->apellido_paterno} {$persona->apellido_materno}"),
+            'tipo_documento'   => $persona->tipoDocumento ? $persona->tipoDocumento->nombre : 'CI', 
+            'ci'               => $persona->ci . ($persona->ci_ext ? " - {$persona->ci_ext}" : ""),
+            'verify_code'      => $ficha->verify_code,
+            'verificar_url'    => route('verificar.show', ['code' => $ficha->verify_code]),
+            'codigo_apostilla' => $request->codigo_apostilla ?? $ficha->codigo_apostilla,
+            'tipo_persona'     => $ficha->tipo_persona 
+        ];
+
+        $pdf = Pdf::loadView('pdf.ficha', $data);
+        return $pdf->download('Ficha-' . $codigoFichaFinal . '.pdf');
     }
 
-    // Armar nombre completo
-    $nombreCompleto = trim("{$persona->nombre} {$persona->apellido_paterno} {$persona->apellido_materno}");
+    private function calcularFechasLlenas($servicioId = null)
+    {
+        $config = \App\Models\Configuracion::first();
+        $limiteDefault = $config ? $config->capacidad_global : 300; 
 
-    // Datos para la vista
-    $data = [
-        'numeroFicha' => $request->numero,
-        'servicio' => $request->servicio,
-        'fecha' => $request->fecha,
-        'nombre_completo' => $nombreCompleto,
-        'ci' => $persona->ci
-    ];
-
-    // Generar PDF
-    $pdf = Pdf::loadView('pdf.ficha', $data);
-
-    return $pdf->download('Ficha-' . $request->numero . '.pdf');
-}
+        $reglasEspeciales = WorkdayRule::where('abierto', true)->get()->mapWithKeys(function ($rule) {
+            return [Carbon::parse($rule->fecha)->toDateString() => $rule->capacidad];
+        })->toArray();
+         
+        return DB::table('fichas')
+            ->select('fecha_reserva', DB::raw('COUNT(*) as total'))
+            ->whereDate('fecha_reserva', '>=', now()->toDateString()) 
+            ->when($servicioId, fn($q) => $q->where('servicio_id', $servicioId))
+            ->groupBy('fecha_reserva')
+            ->get()
+            ->filter(function ($dia) use ($limiteDefault, $reglasEspeciales) {
+                $fechaStr = Carbon::parse($dia->fecha_reserva)->toDateString();
+                $capacidadDelDia = $reglasEspeciales[$fechaStr] ?? $limiteDefault;
+                
+                return $dia->total >= $capacidadDelDia;
+            })
+            ->map(fn($d) => Carbon::parse($d->fecha_reserva)->toDateString())
+            ->values()
+            ->toArray();
+    }
 }

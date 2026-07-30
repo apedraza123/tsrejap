@@ -25,6 +25,8 @@
     <script src="https://cdn.jsdelivr.net/npm/sweetalert2@11"></script>
 </head>
 <body>
+    <body>
+    @include('components.navbar')
     <!-- Banner -->
     <header>
         <div class="top-banner">
@@ -96,56 +98,189 @@
             </div>
         @endif
     </main>
-
-    <h2 class="text-lg font-bold mt-10">Calendario de días bloqueados</h2>
-
-    <div id="calendar"></div>
+    
+    <!--control del calendario-->
+    
+    
 
     <script src="https://cdn.jsdelivr.net/npm/fullcalendar@6.1.8/index.global.min.js"></script>
     <script src="https://cdn.jsdelivr.net/npm/axios/dist/axios.min.js"></script>
     <script src="https://cdn.jsdelivr.net/npm/sweetalert2@11"></script>
 
-    <script>
+    <div id="admin-calendar-container">
+        <h2 class="text-lg font-bold mt-10">Calendario de días bloqueados</h2>
+        
+        <div id="calendar">
+
+<script>
+    // Días bloqueados por excepción (rojo)
+    let fechasBloqueadas = @json($diasBloqueados->pluck('fecha'));
+    // Días desbloqueados por excepción (azul fuerte)
+    let fechasDesbloqueadas = @json($diasDesbloqueados->pluck('fecha'));
+    // Días de semana bloqueados por horario (0=domingo, 6=sábado)
+    const diasBloqueadosSemana = @json($diasBloqueadosSemana);
+
+    // Para mostrar los eventos de colores en el calendario
+    function getCalendarEvents(start, end) {
+        let events = [];
+        // Bloqueados por excepción
+        fechasBloqueadas.forEach(f => {
+            events.push({ title: 'Bloqueado', start: f, display: 'background', color: '#f87171' });
+        });
+        // Desbloqueados por excepción
+        fechasDesbloqueadas.forEach(f => {
+            events.push({ title: 'Desbloqueado', start: f, display: 'background', color: '#2563eb' });
+        });
+        // Bloqueados por horario (gris)
+        let curr = new Date(start);
+        while (curr <= end) {
+            let day = curr.getDay();
+            let fechaISO = curr.toISOString().slice(0,10);
+            if (diasBloqueadosSemana.includes(day) && !fechasDesbloqueadas.includes(fechaISO)) {
+                events.push({ title: 'Bloqueado por horario', start: fechaISO, display: 'background', color: '#d1d5db' });
+            }
+            curr.setDate(curr.getDate() + 1);
+        }
+        return events;
+    }
+
     document.addEventListener('DOMContentLoaded', function() {
         var calendarEl = document.getElementById('calendar');
-
         var calendar = new FullCalendar.Calendar(calendarEl, {
             initialView: 'dayGridMonth',
             locale: 'es',
             selectable: true,
+            selectMirror: true,
+            events: function(info, successCallback, failureCallback) {
+                let events = getCalendarEvents(info.start, info.end);
+                successCallback(events);
+            },
             dateClick: function(info) {
                 let fecha = info.dateStr;
+                let day = info.date.getDay();
 
-                axios.get(`/admin/dias-bloqueados/${fecha}/estado`)
-                    .then(response => {
-                        let bloqueado = response.data.bloqueado;
-
-                        Swal.fire({
-                            title: `Día ${fecha}`,
-                            text: bloqueado ? "Este día está bloqueado" : "¿Quieres bloquearlo?",
-                            showCancelButton: true,
-                            confirmButtonText: bloqueado ? 'Desbloquear' : 'Bloquear',
-                            cancelButtonText: 'Cancelar',
-                            icon: 'question'
-                        }).then((result) => {
-                            if (result.isConfirmed) {
-                                let url = bloqueado ? '/admin/dias-bloqueados/desbloquear' : '/admin/dias-bloqueados';
-                                axios.post(url, { fecha: fecha })
-                                    .then(() => {
-                                        Swal.fire('Éxito', bloqueado ? 'Día desbloqueado' : 'Día bloqueado', 'success');
-                                        calendar.refetchEvents();
+                // 1. Día bloqueado por excepción (rojo)
+                if (fechasBloqueadas.includes(fecha)) {
+                    Swal.fire({
+                        title: `Día ${fecha}`,
+                        text: "Este día está bloqueado por excepción. ¿Quieres desbloquearlo?",
+                        showCancelButton: true,
+                        confirmButtonText: 'Desbloquear',
+                        cancelButtonText: 'Cancelar',
+                        icon: 'question'
+                    }).then((result) => {
+                        if (result.isConfirmed) {
+                            axios.post('/admin/dias-bloqueados/desbloquear', { fecha: fecha })
+                                .then(() => {
+                                    // Quitar la fecha del array (sin reload)
+                                    const idx = fechasBloqueadas.indexOf(fecha);
+                                    if (idx > -1) fechasBloqueadas.splice(idx, 1);
+                                    Swal.fire({
+                                        icon: 'success',
+                                        title: 'Éxito',
+                                        text: 'Día desbloqueado',
+                                        timer: 1000,
+                                        showConfirmButton: false,
                                     });
-                            }
-                        });
+                                    calendar.refetchEvents();
+                                });
+                        }
                     });
-            },
-            events: '/admin/dias-bloqueados/listar',
-            eventColor: 'red'
+                    return;
+                }
+
+                // 2. Día bloqueado por horario (sábado/domingo) pero NO está desbloqueado por excepción
+                if (diasBloqueadosSemana.includes(day) && !fechasDesbloqueadas.includes(fecha)) {
+                    Swal.fire({
+                        title: `Día ${fecha}`,
+                        text: "Este día está bloqueado por horario. ¿Quieres desbloquearlo por excepción?",
+                        showCancelButton: true,
+                        confirmButtonText: 'Desbloquear',
+                        cancelButtonText: 'Cancelar',
+                        icon: 'question'
+                    }).then((result) => {
+                        if (result.isConfirmed) {
+                            axios.post('/admin/dias-desbloqueados', { fecha: fecha })
+                                .then(() => {
+                                    // Agregar al array de desbloqueados
+                                    if (!fechasDesbloqueadas.includes(fecha)) fechasDesbloqueadas.push(fecha);
+                                    Swal.fire({
+                                        icon: 'success',
+                                        title: 'Éxito',
+                                        text: 'Día desbloqueado por excepción',
+                                        timer: 1000,
+                                        showConfirmButton: false,
+                                    });
+                                    calendar.refetchEvents();
+                                });
+                        }
+                    });
+                    return;
+                }
+
+                // 3. Día desbloqueado por excepción (azul fuerte)
+                if (fechasDesbloqueadas.includes(fecha)) {
+                    Swal.fire({
+                        title: `Día ${fecha}`,
+                        text: "Este día está desbloqueado por excepción. ¿Quieres volver a bloquearlo por horario?",
+                        showCancelButton: true,
+                        confirmButtonText: 'Bloquear',
+                        cancelButtonText: 'Cancelar',
+                        icon: 'question'
+                    }).then((result) => {
+                        if (result.isConfirmed) {
+                            axios.post('/admin/dias-desbloqueados/desbloquear', { fecha: fecha })
+                                .then(() => {
+                                    // Quitar del array de desbloqueados
+                                    const idx = fechasDesbloqueadas.indexOf(fecha);
+                                    if (idx > -1) fechasDesbloqueadas.splice(idx, 1);
+                                    Swal.fire({
+                                        icon: 'success',
+                                        title: 'Éxito',
+                                        text: 'Día bloqueado nuevamente por horario',
+                                        timer: 1000,
+                                        showConfirmButton: false,
+                                    });
+                                    calendar.refetchEvents();
+                                });
+                        }
+                    });
+                    return;
+                }
+
+                // 4. Día libre (no bloqueado ni por excepción ni por horario)
+                Swal.fire({
+                    title: `Día ${fecha}`,
+                    text: "¿Quieres bloquear este día?",
+                    showCancelButton: true,
+                    confirmButtonText: 'Bloquear',
+                    cancelButtonText: 'Cancelar',
+                    icon: 'question'
+                }).then((result) => {
+                    if (result.isConfirmed) {
+                        axios.post('/admin/dias-bloqueados', { fecha: fecha })
+                            .then(() => {
+                                // Agregar al array de bloqueados
+                                if (!fechasBloqueadas.includes(fecha)) fechasBloqueadas.push(fecha);
+                                Swal.fire({
+                                    icon: 'success',
+                                    title: 'Éxito',
+                                    text: 'Día bloqueado',
+                                    timer: 1000,
+                                    showConfirmButton: false,
+                                });
+                                calendar.refetchEvents();
+                            });
+                    }
+                });
+            }
         });
 
         calendar.render();
     });
-    </script>
+</script>
+        </div>
+    </div>
 
     <!-- Footer -->
     <footer>

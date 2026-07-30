@@ -9,11 +9,23 @@ class Persona extends Model
 {
     use HasFactory;
 
-    protected $fillable = ['nombre', 'apellido_paterno', 'apellido_materno', 'ci', 'ci_ext'];
-
+    protected $fillable = [
+        'tipo_documento',
+        'nombre',
+        'apellido_paterno',
+        'apellido_materno',
+        'ci',
+        'ci_ext',
+        'email',
+    ];
 
     public function fichas()
     {
         return $this->hasMany(Ficha::class);
+    }
+
+    public function tipoDocumento()
+    {
+        return $this->belongsTo(TipoDocumento::class, 'tipo_documento_id');
     }
 }

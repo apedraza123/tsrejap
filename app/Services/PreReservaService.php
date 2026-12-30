@@ -31,6 +31,153 @@ class PreReservaService
     ) {}
 
     /**
+     * Pre-chequeo de solo lectura para el Paso 3 del wizard (sin lockForUpdate).
+     * Verifica únicamente:
+     *   1) Bloqueo temporal por pre-reservas vencidas.
+     *   2) Ficha activa por (tipo_documento_id, ci, ci_ext).
+     *   3) Pre-reserva vigente por (tipo_documento_id, ci, ci_ext).
+     *   4) Código de apostilla ya en proceso o utilizado en una ficha activa.
+     *
+     * NO verifica coincidencia/unicidad de correo (eso permanece exclusivamente en Paso 4 bajo Turnstile).
+     *
+     * @return array{codigo: string, message: string}|null
+     */
+    public function verificarElegibilidadDocumento(array $datos): ?array
+    {
+        $config          = Configuracion::first();
+        $tipoDocumentoId = (int) ($datos['tipo_documento_id'] ?? 0);
+        $ci              = str_replace(' ', '', strtoupper(trim((string) ($datos['ci'] ?? ''))));
+
+        if ($tipoDocumentoId <= 0 || $ci === '') {
+            return null;
+        }
+
+        $ciExt = $this->normalizarCiExt($tipoDocumentoId, $datos['ci_ext'] ?? null);
+
+        // 1. Bloqueo temporal por pre-reservas vencidas
+        if ($config) {
+            $umbralHoras  = (int) $config->horas_bloqueo_temporal;
+            $maxIntentos  = (int) $config->max_prereservas_vencidas;
+            $ahora        = now();
+            $umbralTiempo = $ahora->copy()->subHours($umbralHoras);
+
+            $conteoExpiradas = PreReserva::query()
+                ->where('tipo_documento_id', $tipoDocumentoId)
+                ->where('ci', $ci)
+                ->when($ciExt === '', function (Builder $q) {
+                    $q->where(function (Builder $sub) {
+                        $sub->whereNull('ci_ext')
+                            ->orWhere('ci_ext', '');
+                    });
+                }, fn (Builder $q) => $q->where('ci_ext', $ciExt))
+                ->where('created_at', '>=', $umbralTiempo)
+                ->where(function (Builder $query) use ($ahora) {
+                    $query->whereHas('estado', function (Builder $q) {
+                        $q->where('codigo', EstadoPreReserva::EXPIRADA);
+                    })->orWhere(function (Builder $q) use ($ahora) {
+                        $q->whereHas('estado', function (Builder $qq) {
+                            $qq->pendienteOtp();
+                        })->where('expires_at', '<', $ahora);
+                    });
+                })
+                ->count();
+
+            if ($conteoExpiradas >= $maxIntentos) {
+                return [
+                    'codigo'  => 'BLOQUEO_TEMPORAL',
+                    'message' => "Has superado el límite de pre-reservas no confirmadas. Tu cuenta ha sido bloqueada temporalmente por {$umbralHoras} horas.",
+                ];
+            }
+        }
+
+        // 2. Ficha activa (índice único compuesto personas_tipo_ci_ext_unique)
+        $persona = Persona::query()
+            ->where('tipo_documento_id', $tipoDocumentoId)
+            ->where('ci', $ci)
+            ->where('ci_ext', $ciExt)
+            ->first(['id']);
+
+        if ($persona) {
+            $tieneFichaActiva = Ficha::query()
+                ->where('persona_id', $persona->id)
+                ->whereHas('estado', function (Builder $query) {
+                    $query->whereRaw("LOWER(TRIM(nombre)) IN ('pendiente', 'revision', 'revisión')");
+                })
+                ->exists();
+
+            if ($tieneFichaActiva) {
+                return [
+                    'codigo'  => 'FICHA_ACTIVA',
+                    'message' => 'Usted ya tiene una ficha activa. Debe concluir ese trámite antes de generar una nueva reserva.',
+                ];
+            }
+        }
+
+        // 3. Pre-reserva vigente
+        $existeCiActivo = PreReserva::activas()
+            ->whereHas('estado', function (Builder $q) {
+                $q->whereIn('codigo', [
+                    EstadoPreReserva::PENDIENTE_OTP,
+                    EstadoPreReserva::OTP_VALIDADO,
+                ]);
+            })
+            ->where('tipo_documento_id', $tipoDocumentoId)
+            ->where('ci', $ci)
+            ->when($ciExt === '', function (Builder $q) {
+                $q->where(function (Builder $sub) {
+                    $sub->whereNull('ci_ext')
+                        ->orWhere('ci_ext', '');
+                });
+            }, fn (Builder $q) => $q->where('ci_ext', $ciExt))
+            ->exists();
+
+        if ($existeCiActivo) {
+            return [
+                'codigo'  => 'PRERESERVA_ACTIVA',
+                'message' => 'Ya tiene una pre-reserva en proceso. Debe completar la validación OTP o esperar a que expire para iniciar una nueva solicitud.',
+            ];
+        }
+
+        // 4. Código de apostilla ya en proceso o utilizado en ficha activa
+        if (! empty($datos['codigo_apostilla'])) {
+            $codigoApostilla = strtoupper(trim((string) $datos['codigo_apostilla']));
+
+            $apostillaEnProceso = PreReserva::activas()
+                ->whereHas('estado', function (Builder $q) {
+                    $q->whereIn('codigo', [
+                        EstadoPreReserva::PENDIENTE_OTP,
+                        EstadoPreReserva::OTP_VALIDADO,
+                    ]);
+                })
+                ->where('codigo_apostilla', $codigoApostilla)
+                ->exists();
+
+            if ($apostillaEnProceso) {
+                return [
+                    'codigo'  => 'APOSTILLA_EN_USO',
+                    'message' => 'El código de apostilla ingresado ya se encuentra en proceso de reserva.',
+                ];
+            }
+
+            $apostillaUsada = Ficha::query()
+                ->where('codigo_apostilla', $codigoApostilla)
+                ->whereHas('estado', function (Builder $q) {
+                    $q->whereRaw("LOWER(TRIM(nombre)) NOT IN ('cancelado', 'anulado')");
+                })
+                ->exists();
+
+            if ($apostillaUsada) {
+                return [
+                    'codigo'  => 'APOSTILLA_EN_USO',
+                    'message' => 'El código de apostilla ingresado ya fue utilizado en una reserva confirmada.',
+                ];
+            }
+        }
+
+        return null;
+    }
+
+    /**
      * Orquesta la creación atómica de una Pre-Reserva bloqueando la fila de capacidad
      * y registros críticos dentro de una transacción para impedir condiciones de carrera.
      */

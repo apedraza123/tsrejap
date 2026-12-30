@@ -23,6 +23,7 @@ use App\Services\DayPolicy;
 use App\Services\PreReservaService;
 use Barryvdh\DomPDF\Facade\Pdf;
 use Carbon\Carbon;
+use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -137,6 +138,34 @@ class ReservaController extends Controller
                     'Ocurrió un inconveniente al procesar su solicitud. Por favor, inténtelo nuevamente.'
                 );
         }
+    }
+
+    /**
+     * Pre-chequeo ligero y de solo lectura para el Paso 3 del wizard.
+     * Devuelve estrictamente { disponible: true } o { disponible: false, codigo, message }.
+     */
+    public function verificarDocumento(Request $request): JsonResponse
+    {
+        $validated = $request->validate([
+            'tipo_documento_id' => ['required', 'integer', 'exists:tipo_documentos,id'],
+            'ci'                => ['required', 'string', 'max:20', 'regex:/^[A-Za-z0-9\-]+$/'],
+            'ci_ext'            => ['nullable', 'string', 'max:10', 'regex:/^[A-Za-z0-9]*$/'],
+            'codigo_apostilla'  => ['nullable', 'string', 'max:50'],
+        ]);
+
+        $bloqueo = $this->preReservaService->verificarElegibilidadDocumento($validated);
+
+        if ($bloqueo !== null) {
+            return response()->json([
+                'disponible' => false,
+                'codigo'     => $bloqueo['codigo'],
+                'message'    => $bloqueo['message'],
+            ], 200);
+        }
+
+        return response()->json([
+            'disponible' => true,
+        ], 200);
     }
 
     /**

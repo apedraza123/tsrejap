@@ -1016,8 +1016,57 @@ document.addEventListener("DOMContentLoaded", () => {
         await cargarRequisitosServicio();
     });
 
-    btnStep3Next?.addEventListener("click", () => {
+    btnStep3Next?.addEventListener("click", async () => {
         if (!validarPaso3()) return;
+
+        const textoOriginal = btnStep3Next.textContent;
+        const csrfToken = document.querySelector('meta[name="csrf-token"]')?.getAttribute("content") || "";
+        const esCI = obtenerSiglaDocumentoActual() === "CI";
+
+        btnStep3Next.disabled = true;
+        btnStep3Next.textContent = "Verificando...";
+
+        try {
+            const resp = await fetch("/reserva/verificar-disponibilidad-documento", {
+                method: "POST",
+                headers: {
+                    "Content-Type": "application/json",
+                    Accept: "application/json",
+                    "X-CSRF-TOKEN": csrfToken,
+                },
+                body: JSON.stringify({
+                    tipo_documento_id: Number(tipoDocSelect?.value || 0),
+                    ci: (ciInput?.value || "").trim(),
+                    ci_ext: esCI ? (ciExtInput?.value || "").trim() : "",
+                    codigo_apostilla: state.servicio?.requiereCodigo
+                        ? (codApostillaInput?.value || "").trim()
+                        : "",
+                }),
+            });
+
+            if (resp.ok) {
+                const data = await resp.json();
+                if (data && data.disponible === false) {
+                    const msg = data.message || "No es posible continuar con el documento ingresado.";
+                    setStepError(3, msg);
+                    Swal.fire({
+                        icon: "info",
+                        title: "Trámite no disponible",
+                        text: msg,
+                        confirmButtonText: "Entendido",
+                        confirmButtonColor: "#458353",
+                    });
+                    return;
+                }
+            }
+            // Fail-open controlado en errores de red o 429: el Paso 4 (Turnstile + backend) sigue siendo fuente de verdad.
+        } catch (_err) {
+            // Continuar al Paso 4 sin bloquear por error transitorio de red
+        } finally {
+            btnStep3Next.disabled = false;
+            btnStep3Next.textContent = textoOriginal;
+        }
+
         irAPaso(4);
     });
 

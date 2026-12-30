@@ -32,6 +32,10 @@ Route::post('/reserva', [PublicReservaController::class, 'store'])
     ->middleware('throttle:10,1')
     ->name('reserva.store');
 
+Route::post('/reserva/verificar-disponibilidad-documento', [PublicReservaController::class, 'verificarDocumento'])
+    ->middleware('throttle:15,1')
+    ->name('reserva.verificar-documento');
+
 Route::get('/consulta', [PublicConsultaController::class, 'index'])
     ->middleware('throttle:60,1')
     ->name('consulta.index');

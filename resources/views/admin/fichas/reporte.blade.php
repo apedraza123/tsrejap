@@ -1,209 +1,236 @@
 @extends(auth()->user()->hasRole('Operador') ? 'layouts.operador' : 'layouts.admin')
-@section('title','Reportes de Fichas')
+
+@section('title', 'Reportes y Estadísticas de Fichas')
 
 @section('content')
 @php
     $esOperador = auth()->check() && auth()->user()->hasRole('Operador');
     $hoyISO     = now()->toDateString();
-    
+
     $totalPendientes = $rows->sum('pendientes');
     $totalAtendidas  = $rows->sum('atendidas');
     $totalRevision   = $rows->sum('revision');
+    $totalCanceladas = $rows->sum('canceladas');
     $granTotal       = $rows->sum('total');
+
+    $porcentajePartic = ($esOperador && ($totalGlobal ?? 0) > 0)
+        ? round(($granTotal / $totalGlobal) * 100)
+        : 100;
+
+    $routeCsv = $esOperador ? route('operador.fichas.csv') : route('admin.fichas.reporte_csv');
+    $routePdf = $esOperador ? route('operador.reportes.pdf_gerencial') : route('admin.reportes.pdf_gerencial');
 @endphp
 
-<div class="adm-container">
-    <h1 class="h1">Reportes de Fichas</h1>
+<div
+    id="admin-reporte-config"
+    class="space-y-6"
+    data-url-csv="{{ $routeCsv }}"
+    data-url-pdf="{{ $routePdf }}"
+>
+    {{-- 1. Indicadores KPI --}}
+    <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+        <div class="bg-white border border-slate-200 border-t-4 border-t-slate-800 rounded-xl p-4 shadow-sm">
+            @if($esOperador)
+                <span class="text-xs font-bold uppercase tracking-wide text-slate-500">Mis Fichas / Global</span>
+                <div class="mt-1 flex items-baseline gap-1.5">
+                    <span class="text-2xl font-extrabold text-slate-900">{{ $granTotal }}</span>
+                    <span class="text-sm text-slate-400">/ {{ $totalGlobal ?? $granTotal }}</span>
+                </div>
+                <progress class="adm-progress mt-2" value="{{ $porcentajePartic }}" max="100"></progress>
+                <div class="text-[11px] text-slate-500 mt-1">Participación: {{ $porcentajePartic }}%</div>
+            @else
+                <span class="text-xs font-bold uppercase tracking-wide text-slate-500">Total Registradas</span>
+                <div class="mt-2 text-2xl font-extrabold text-slate-900">{{ $granTotal }}</div>
+            @endif
+        </div>
 
-    {{-- 1. TARJETAS DE RESUMEN (KPIs) --}}
-    <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 16px; margin-bottom: 20px;">
-        <div class="card" style="border-top: 4px solid #64748b; text-align: center; padding: 15px;">
-    @if($esOperador)
-        {{-- Diseño para Operador: Muestra PROPIO / GLOBAL --}}
-        <span style="font-size: 11px; color: #64748b; text-transform: uppercase; font-weight: bold;">Mis Fichas / Global</span>
-        <div style="font-size: 24px; font-weight: bold; color: #1e293b; display: flex; align-items: baseline; justify-content: center; gap: 5px;">
-            <span>{{ $granTotal }}</span>
-            <span style="font-size: 14px; color: #94a3b8; font-weight: normal;">/ {{ $totalGlobal ?? $granTotal }}</span>
+        <div class="bg-white border border-slate-200 border-t-4 border-t-salvia-600 rounded-xl p-4 shadow-sm">
+            <span class="text-xs font-bold uppercase tracking-wide text-salvia-700">Atendidas</span>
+            <div class="mt-2 text-2xl font-extrabold text-salvia-700">{{ $totalAtendidas }}</div>
         </div>
-        {{-- Barra de progreso visual opcional --}}
-        <div style="width: 100%; background: #f1f5f9; height: 4px; border-radius: 2px; margin-top: 5px;">
-            @php $porcentaje = ($totalGlobal > 0) ? ($granTotal / $totalGlobal) * 100 : 0; @endphp
-            <div style="background: #64748b; width: {{ $porcentaje }}%; height: 100%; border-radius: 2px;"></div>
+
+        <div class="bg-white border border-slate-200 border-t-4 border-t-arena-500 rounded-xl p-4 shadow-sm">
+            <span class="text-xs font-bold uppercase tracking-wide text-arena-700">Pendientes / En Revisión</span>
+            <div class="mt-2 text-2xl font-extrabold text-arena-700">{{ $totalPendientes + $totalRevision }}</div>
         </div>
-        <div style="font-size: 9px; color: #64748b; margin-top: 3px;">Partic: {{ round($porcentaje) }}%</div>
-    @else
-        {{-- Diseño para Admin: Muestra solo el Total --}}
-        <span style="font-size: 11px; color: #64748b; text-transform: uppercase; font-weight: bold;">Total Registradas</span>
-        <div style="font-size: 24px; font-weight: bold; color: #1e293b;">{{ $granTotal }}</div>
-    @endif
-</div>
+
+        <div class="bg-white border border-slate-200 border-t-4 border-t-salvia-500 rounded-xl p-4 shadow-sm">
+            <span class="text-xs font-bold uppercase tracking-wide text-slate-500">Tasa de Atención</span>
+            <div class="mt-2 text-2xl font-extrabold text-slate-900">{{ $eficiencia ?? 0 }}%</div>
+        </div>
     </div>
 
-    {{-- 2. FILTROS --}}
-    <form method="GET" class="card" style="margin-bottom:20px; padding: 20px;">
-        <div style="display:grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap:15px; align-items: end;">
+    {{-- 2. Filtros y exportación --}}
+    <form method="GET" class="bg-white border border-slate-200 rounded-xl p-5 shadow-sm space-y-4">
+        <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-4">
             <div>
-                <label style="font-size: 12px; font-weight: bold; color: #4b5563;">Nivel</label>
-                <select name="nivel" class="control" style="width:100%; margin-top: 5px;">
-                    @foreach(['fecha'=>'Por día','mes'=>'Por mes','anio'=>'Por año'] as $k=>$lbl)
-                        <option value="{{ $k }}" {{ request('nivel','fecha')===$k?'selected':'' }}>{{ $lbl }}</option>
+                <label for="rep_nivel" class="block text-xs font-bold uppercase tracking-wide text-slate-600 mb-1">Agrupación</label>
+                <select id="rep_nivel" name="nivel" class="w-full rounded-lg border-slate-300 text-sm focus:border-salvia-600 focus:ring-salvia-600">
+                    @foreach(['fecha' => 'Por día', 'mes' => 'Por mes', 'anio' => 'Por año'] as $k => $lbl)
+                        <option value="{{ $k }}" {{ request('nivel', 'fecha') === $k ? 'selected' : '' }}>{{ $lbl }}</option>
                     @endforeach
                 </select>
             </div>
+
             <div>
-                <label style="font-size: 12px; font-weight: bold; color: #4b5563;">Desde</label>
-                <input type="date" name="fecha_desde" value="{{ request('fecha_desde', $esOperador ? $hoyISO : '') }}" 
-                       {{ $esOperador ? 'readonly' : '' }} class="control" style="width:100%; margin-top: 5px;">
+                <label for="rep_desde" class="block text-xs font-bold uppercase tracking-wide text-slate-600 mb-1">Desde</label>
+                <input
+                    id="rep_desde"
+                    type="date"
+                    name="fecha_desde"
+                    value="{{ request('fecha_desde', $esOperador ? $hoyISO : '') }}"
+                    {{ $esOperador ? 'readonly' : '' }}
+                    class="w-full rounded-lg border-slate-300 text-sm focus:border-salvia-600 focus:ring-salvia-600 read-only:bg-slate-100"
+                >
             </div>
+
             <div>
-                <label style="font-size: 12px; font-weight: bold; color: #4b5563;">Hasta</label>
-                <input type="date" name="fecha_hasta" value="{{ request('fecha_hasta', $esOperador ? $hoyISO : '') }}" 
-                       {{ $esOperador ? 'readonly' : '' }} class="control" style="width:100%; margin-top: 5px;">
+                <label for="rep_hasta" class="block text-xs font-bold uppercase tracking-wide text-slate-600 mb-1">Hasta</label>
+                <input
+                    id="rep_hasta"
+                    type="date"
+                    name="fecha_hasta"
+                    value="{{ request('fecha_hasta', $esOperador ? $hoyISO : '') }}"
+                    {{ $esOperador ? 'readonly' : '' }}
+                    class="w-full rounded-lg border-slate-300 text-sm focus:border-salvia-600 focus:ring-salvia-600 read-only:bg-slate-100"
+                >
             </div>
+
             <div>
-                <label style="font-size: 12px; font-weight: bold; color: #4b5563;">Servicio</label>
-                <select name="servicio_id" class="control" style="width:100%; margin-top: 5px;">
-                    <option value="">Todos</option>
+                <label for="rep_servicio" class="block text-xs font-bold uppercase tracking-wide text-slate-600 mb-1">Servicio</label>
+                <select id="rep_servicio" name="servicio_id" class="w-full rounded-lg border-slate-300 text-sm focus:border-salvia-600 focus:ring-salvia-600">
+                    <option value="">Todos los servicios</option>
                     @foreach($servicios as $s)
-                        <option value="{{ $s->id }}" {{ request('servicio_id')==$s->id?'selected':'' }}>{{ $s->nombre }}</option>
+                        <option value="{{ $s->id }}" {{ (string) request('servicio_id') === (string) $s->id ? 'selected' : '' }}>{{ $s->nombre }}</option>
                     @endforeach
                 </select>
             </div>
+
             <div>
-                <label style="font-size: 12px; font-weight: bold; color: #4b5563;">Prioridad</label>
-                {{-- CAMBIO 1: Prioridad dinámica desde Base de Datos --}}
-                <select name="tipo_persona" class="control" style="width:100%; margin-top: 5px;">
-                    <option value="">Todas</option>
+                <label for="rep_prioridad" class="block text-xs font-bold uppercase tracking-wide text-slate-600 mb-1">Prioridad</label>
+                <select id="rep_prioridad" name="tipo_persona" class="w-full rounded-lg border-slate-300 text-sm focus:border-salvia-600 focus:ring-salvia-600">
+                    <option value="">Todas las categorías</option>
                     @foreach($tiposPersonas as $tp)
-                        <option value="{{ $tp->sigla }}" {{ request('tipo_persona') == $tp->sigla ? 'selected' : '' }}>{{ $tp->nombre }}</option>
+                        <option value="{{ $tp->sigla }}" {{ request('tipo_persona') === $tp->sigla ? 'selected' : '' }}>{{ $tp->nombre }}</option>
                     @endforeach
                 </select>
             </div>
-            <div style="display: flex; gap: 8px;">
-                <div class="botones-reporte" style="display: flex; gap: 8px;">
-                    <button type="submit" class="btnReFil" style="background:#2563eb; color:white; border:none; cursor:pointer;">Filtrar</button>
-                    <a href="#" id="btnExportCsv" class="btnReFil" style="background:#16a34a; text-decoration:none; color:white;">CSV</a>
-                    <a href="#" id="btnExportPdf" class="btnReFil" style="background:#dc2626; text-decoration:none; color:white;" target="_blank">PDF</a>
-                </div>
+        </div>
+
+        <div class="pt-2 border-t border-slate-100 flex flex-wrap items-center justify-between gap-3">
+            <button type="submit" class="px-4 py-2 rounded-lg bg-salvia-600 hover:bg-salvia-700 text-white text-xs font-bold uppercase tracking-wider shadow-sm transition">
+                Actualizar Reporte
+            </button>
+
+            <div class="flex flex-wrap items-center gap-2">
+                <button
+                    type="button"
+                    id="btnReporteCsv"
+                    class="px-3.5 py-2 rounded-lg bg-salvia-50 hover:bg-salvia-100 text-salvia-800 border border-salvia-200 text-xs font-bold transition"
+                >
+                    Exportar CSV
+                </button>
+                <button
+                    type="button"
+                    id="btnReportePdf"
+                    class="px-3.5 py-2 rounded-lg bg-arena-100 hover:bg-arena-200 text-arena-800 border border-arena-300 text-xs font-bold transition"
+                >
+                    Descargar PDF Gerencial
+                </button>
             </div>
         </div>
     </form>
 
-    {{-- 3. TABLA DE DATOS --}}
-    <div class="card" style="overflow-x:auto; padding: 0; margin-bottom: 25px;">
-        <table class="tabla-datos" style="margin: 0;">
-            <thead style="background: #f8fafc;">
-                <tr>
-                    <th style="padding: 15px;">Periodo ({{ ucfirst($nivel) }})</th>
-                    <th>Pendientes</th>
-                    <th style="color: #0ea5e9;">En Revisión</th>
-                    <th style="color: #16a34a;">Atendidas</th>
-                    <th style="color: #dc2626;">Canceladas</th>
-                    <th style="background: #f1f5f9; font-weight: bold;">Total</th>
-                </tr>
-            </thead>
-            <tbody>
-                @forelse($rows as $r)
-                    <tr style="border-bottom: 1px solid #f1f5f9;">
-                        <td style="padding: 12px 15px; font-weight: bold;">{{ $r->grupo }}</td>
-                        <td>{{ $r->pendientes }}</td>
-                        <td style="color: #0ea5e9; font-weight: bold;">{{ $r->revision }}</td>
-                        <td style="color: #16a34a; font-weight: bold;">{{ $r->atendidas }}</td>
-                        <td style="color: #dc2626; font-weight: bold;">{{ $r->canceladas }}</td>
-                        <td style="background: #f8fafc; font-weight: bold;">{{ $r->total }}</td>
+    {{-- 3. Tabla de resumen por periodo --}}
+    <div class="bg-white border border-slate-200 rounded-xl shadow-sm overflow-hidden">
+        <div class="overflow-x-auto">
+            <table class="adm-table">
+                <thead>
+                    <tr>
+                        <th>Periodo ({{ ucfirst($nivel) }})</th>
+                        <th>Pendientes</th>
+                        <th>En Revisión</th>
+                        <th>Atendidas</th>
+                        <th>Canceladas</th>
+                        <th>Total</th>
                     </tr>
-                @empty
-                    <tr><td colspan="6" style="padding: 40px; text-align: center; color: #94a3b8;">Sin registros.</td></tr>
-                @endforelse
-            </tbody>
-        </table>
+                </thead>
+                <tbody>
+                    @forelse($rows as $r)
+                        <tr>
+                            <td class="font-bold text-slate-900">{{ $r->grupo }}</td>
+                            <td class="font-mono text-slate-700">{{ $r->pendientes }}</td>
+                            <td class="font-mono font-semibold text-sky-700">{{ $r->revision }}</td>
+                            <td class="font-mono font-semibold text-salvia-700">{{ $r->atendidas }}</td>
+                            <td class="font-mono font-semibold text-red-700">{{ $r->canceladas }}</td>
+                            <td class="font-mono font-extrabold text-slate-900 bg-slate-50">{{ $r->total }}</td>
+                        </tr>
+                    @empty
+                        <tr>
+                            <td colspan="6" class="text-center py-10 text-sm text-slate-500">
+                                Sin registros para el periodo seleccionado.
+                            </td>
+                        </tr>
+                    @endforelse
+                </tbody>
+            </table>
+        </div>
     </div>
 
-    {{-- 4. GRÁFICOS Y TOP --}}
-    <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(400px, 1fr)); gap: 20px;">
-        
-        {{-- Distribución por Atención DINÁMICA --}}
-        <div class="card" style="padding: 20px;">
-            <h2 class="h2" style="margin-bottom: 15px; font-size: 16px;">📊 Distribución por Atención</h2>
-            @php
-                $totalGrafico = array_sum($distribucionPrioridad) ?: 1;
-            @endphp
-            <div style="display: flex; flex-direction: column; gap: 12px;">
-                {{-- CAMBIO 2: Gráfico dinámico basado en las categorías de la DB --}}
+    {{-- 4. Distribución por categoría y Top Operadores --}}
+    <div class="grid grid-cols-1 lg:grid-cols-2 gap-6">
+        <section class="bg-white border border-slate-200 rounded-xl p-5 shadow-sm space-y-4">
+            <h3 class="text-sm font-bold uppercase tracking-wider text-slate-700 border-b border-slate-100 pb-2">
+                Distribución por Categoría de Atención
+            </h3>
+            @php $totalGrafico = array_sum($distribucionPrioridad) ?: 1; @endphp
+            <div class="space-y-3.5">
                 @foreach($tiposPersonas as $tp)
-                    @php 
+                    @php
                         $valor = $distribucionPrioridad[$tp->sigla] ?? 0;
-                        $porc = ($valor / $totalGrafico) * 100; 
+                        $porc  = ($valor / $totalGrafico) * 100;
+                        $esPref = ($tp->prioridad ?? 10) < 5;
                     @endphp
                     <div>
-                        <div style="display:flex; justify-content:space-between; font-size:12px; margin-bottom:4px;">
-                            <span><strong>{{ $tp->nombre }}</strong></span>
-                            <span>{{ $valor }} ({{ number_format($porc, 1) }}%)</span>
+                        <div class="flex items-center justify-between text-xs mb-1">
+                            <span class="font-semibold text-slate-800">{{ $tp->nombre }} ({{ $tp->sigla }})</span>
+                            <span class="font-mono text-slate-600">{{ $valor }} ({{ number_format($porc, 1) }}%)</span>
                         </div>
-                        <div style="background:#f1f5f9; height:8px; border-radius:4px; overflow:hidden;">
-                            <div style="background:{{ $tp->color_badge }}; width:{{ $porc }}%; height:100%;"></div>
-                        </div>
+                        <progress
+                            class="adm-progress {{ $esPref ? 'adm-progress-arena' : '' }}"
+                            value="{{ round($porc, 1) }}"
+                            max="100"
+                        ></progress>
                     </div>
                 @endforeach
             </div>
-        </div>
+        </section>
 
-        {{-- Top Operadores (Solo Admin) --}}
-        @if(!$esOperador)
-        <div class="card" style="padding: 20px;">
-            <h2 class="h2" style="margin-bottom: 15px; font-size: 16px;">🏆 Top Operadores</h2>
-            @forelse($topPorUsuario as $index => $row)
-                <div style="display: flex; justify-content: space-between; align-items: center; padding: 10px 0; border-bottom: {{ !$loop->last ? '1px solid #f1f5f9' : 'none' }};">
-                    <span style="font-size: 13px;">{{ $index + 1 }}. {{ $row->atendidoPor->name ?? '—' }}</span>
-                    <span style="background: #dcfce7; color: #166534; padding: 2px 8px; border-radius: 12px; font-size: 12px; font-weight: bold;">
-                        {{ $row->cantidad }} atendidas
-                    </span>
+        @if(! $esOperador)
+            <section class="bg-white border border-slate-200 rounded-xl p-5 shadow-sm space-y-4">
+                <h3 class="text-sm font-bold uppercase tracking-wider text-slate-700 border-b border-slate-100 pb-2">
+                    Productividad por Operador
+                </h3>
+
+                <div class="divide-y divide-slate-100">
+                    @forelse($topPorUsuario as $index => $row)
+                        <div class="py-2.5 flex items-center justify-between text-sm">
+                            <span class="font-medium text-slate-800">
+                                <strong class="text-salvia-700 mr-1">#{{ $index + 1 }}</strong>
+                                {{ $row->atendidoPor->name ?? 'Sin asignar' }}
+                            </span>
+                            <span class="px-2.5 py-0.5 rounded-full bg-salvia-50 text-salvia-800 border border-salvia-200 text-xs font-bold">
+                                {{ $row->cantidad }} atendidas
+                            </span>
+                        </div>
+                    @empty
+                        <div class="py-8 text-center text-sm text-slate-400">
+                            Sin atenciones registradas en este rango.
+                        </div>
+                    @endforelse
                 </div>
-            @empty
-                <div style="text-align: center; color: #94a3b8; padding: 20px;">Sin datos.</div>
-            @endforelse
-        </div>
+            </section>
         @endif
-
     </div>
 </div>
 @endsection
-@push('scripts')
-<script>
-document.addEventListener('DOMContentLoaded', function() {
-    function exportar(tipo) {
-        // Capturamos los valores de los inputs en el momento del clic
-        const nivel = document.querySelector('select[name="nivel"]').value;
-        const desde = document.querySelector('input[name="fecha_desde"]').value;
-        const hasta = document.querySelector('input[name="fecha_hasta"]').value;
-        const servicio = document.querySelector('select[name="servicio_id"]').value;
-        const prioridad = document.querySelector('select[name="tipo_persona"]').value;
-
-        // Definimos las rutas base
-        const routeCsv = "{{ $esOperador ? route('operador.fichas.csv') : route('admin.fichas.reporte_csv') }}";
-       const routePdf = "{{ $esOperador ? route('operador.reportes.pdf_gerencial') : route('admin.reportes.pdf_gerencial') }}";
-
-        
-        const baseUrl = (tipo === 'csv') ? routeCsv : routePdf;
-
-        // Construimos la URL con los parámetros actuales
-        const params = new URLSearchParams({
-            nivel: nivel,
-            fecha_desde: desde,
-            fecha_hasta: hasta,
-            servicio_id: servicio,
-            tipo_persona: prioridad
-        });
-
-        window.location.href = baseUrl + '?' + params.toString();
-    }
-
-    // Vinculamos los eventos a los IDs que pusimos arriba
-    const btnCsv = document.getElementById('btnExportCsv');
-    const btnPdf = document.getElementById('btnExportPdf');
-
-    if(btnCsv) btnCsv.addEventListener('click', (e) => { e.preventDefault(); exportar('csv'); });
-    if(btnPdf) btnPdf.addEventListener('click', (e) => { e.preventDefault(); exportar('pdf'); });
-});
-</script>
-@endpush

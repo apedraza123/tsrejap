@@ -1,43 +1,65 @@
 @extends('layouts.admin')
+
 @section('title', 'Editar Requisito')
 
 @section('content')
-<div class="adm-container">
-    <h1 class="h1">Editar Requisito</h1>
-
+<div class="max-w-xl mx-auto space-y-5">
     @if($errors->any())
-        <div class="card" style="border-left:4px solid #ef4444; margin-bottom:14px;">
-            <ul style="margin:0; padding-left:18px;">
-                @foreach($errors->all() as $e)<li>{{ $e }}</li>@endforeach
+        <div class="rounded-xl bg-red-50 border border-red-200 p-4 text-sm text-red-800">
+            <ul class="list-disc pl-5 space-y-0.5 text-xs">
+                @foreach($errors->all() as $e)
+                    <li>{{ $e }}</li>
+                @endforeach
             </ul>
         </div>
     @endif
 
-    <form method="POST" action="{{ route('admin.requisitos.update', $requisito) }}" class="card" style="max-width:640px;">
-        @csrf @method('PUT')
-        <div style="display:grid; gap:12px;">
+    <form method="POST" action="{{ route('admin.requisitos.update', $requisito) }}" class="bg-white border border-slate-200 rounded-xl shadow-sm overflow-hidden">
+        @csrf
+        @method('PUT')
+
+        <div class="bg-institucional-header px-6 py-4 text-white">
+            <span class="text-xs uppercase tracking-wider text-arena-300 font-semibold">Catálogo Documental</span>
+            <h2 class="text-lg font-bold text-white mt-0.5">Editar Requisito</h2>
+        </div>
+        <div class="tricolor-bar" aria-hidden="true"></div>
+
+        <div class="p-6 space-y-4">
             <div>
-                <label>Nombre del Requisito</label>
-                <input type="text" name="nombre" value="{{ old('nombre', $requisito->nombre) }}" required
-                       style="width:100%; padding:10px; border:1px solid #e5e7eb; border-radius:8px;">
+                <label for="nombre" class="block text-xs font-bold uppercase tracking-wide text-slate-700 mb-1">
+                    Nombre / Descripción del Requisito <span class="text-red-600">*</span>
+                </label>
+                <input
+                    id="nombre"
+                    type="text"
+                    name="nombre"
+                    value="{{ old('nombre', $requisito->nombre) }}"
+                    required
+                    class="w-full rounded-lg border-slate-300 text-sm focus:border-salvia-600 focus:ring-salvia-600"
+                >
             </div>
 
             <div>
-                <label>Servicio</label>
-                <select name="servicio_id" required
-                        style="width:100%; padding:10px; border:1px solid #e5e7eb; border-radius:8px;">
+                <label for="servicio_id" class="block text-xs font-bold uppercase tracking-wide text-slate-700 mb-1">
+                    Servicio Referencial
+                </label>
+                <select id="servicio_id" name="servicio_id" required class="w-full rounded-lg border-slate-300 text-sm focus:border-salvia-600 focus:ring-salvia-600">
                     @foreach($servicios as $servicio)
-                        <option value="{{ $servicio->id }}" {{ $requisito->servicio_id == $servicio->id ? 'selected' : '' }}>
+                        <option value="{{ $servicio->id }}" {{ (int) $requisito->servicio_id === (int) $servicio->id ? 'selected' : '' }}>
                             {{ $servicio->nombre }}
                         </option>
                     @endforeach
                 </select>
             </div>
+        </div>
 
-            <div style="margin-top:6px">
-                <a href="{{ route('admin.requisitos.index') }}" class="btn-logout" style="background:#6b7280">Cancelar</a>
-                <button class="btn-logout" style="background:#2563eb">Actualizar Requisito</button>
-            </div>
+        <div class="px-6 py-4 bg-slate-50 border-t border-slate-200 flex items-center justify-end gap-2.5">
+            <a href="{{ route('admin.requisitos.index') }}" class="px-4 py-2 rounded-lg bg-white border border-slate-300 hover:bg-slate-100 text-slate-700 text-xs font-semibold transition">
+                Cancelar
+            </a>
+            <button type="submit" class="px-5 py-2 rounded-lg bg-salvia-600 hover:bg-salvia-700 text-white text-xs font-bold uppercase tracking-wider shadow-sm transition">
+                Actualizar Requisito
+            </button>
         </div>
     </form>
 </div>

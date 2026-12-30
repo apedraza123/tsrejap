@@ -110,10 +110,14 @@ Route::middleware(['auth', 'role:Administrador'])
         Route::get('/reportes/fichas/pdf', [ReporteFichaController::class, 'exportPdfAdmin'])->name('fichas.reporte_pdf');
         Route::get('/fichas/suggest-ci', [FichaController::class, 'suggestCi'])->name('fichas.suggest');
 
-        // Calendario y Feriados
+        // Calendario y Feriados / Bloqueos Parametrizados
         Route::get('/calendario', [AdminCalendarioController::class, 'view'])->name('calendario.view');
         Route::post('/calendario/override', [AdminCalendarioController::class, 'override'])->name('calendario.override');
         Route::post('/calendario/override-batch', [AdminCalendarioController::class, 'overrideBatch'])->name('calendario.overrideBatch');
+        Route::post('/calendario/bloqueos', [AdminCalendarioController::class, 'storeBloqueo'])->name('calendario.bloqueos.store');
+        Route::delete('/calendario/bloqueos/{bloqueo}', [AdminCalendarioController::class, 'destroyBloqueo'])
+            ->whereNumber('bloqueo')
+            ->name('calendario.bloqueos.destroy');
         Route::resource('feriados', FeriadoController::class)->names('feriados');
 
         // Gestión de Usuarios
@@ -122,6 +126,9 @@ Route::middleware(['auth', 'role:Administrador'])
 
         // Configuración de Sistema
         Route::resource('servicios', ServicioController::class)->names('servicios');
+        Route::put('workday-rules/capacidad-semanal/{capacidad}', [WorkdayRuleController::class, 'updateCapacidadSemanal'])
+            ->whereNumber('capacidad')
+            ->name('workday_rules.capacidad_semanal');
         Route::resource('workday-rules', WorkdayRuleController::class)
             ->parameters(['workday-rules' => 'workdayRule'])
             ->names('workday_rules');
@@ -140,7 +147,9 @@ Route::middleware(['auth', 'role:Administrador'])
         // Reservas y Consultas (Nivel Admin)
         Route::get('/reserva', [AdminReservaController::class, 'index'])->name('reserva.index');
         Route::post('/reserva', [AdminReservaController::class, 'store'])->name('reserva.store');
-        Route::get('/reserva/pdf', [AdminReservaController::class, 'exportPDF'])->name('reserva.pdf');
+        Route::get('/reserva/pdf', [AdminReservaController::class, 'exportPDF'])
+            ->middleware('signed')
+            ->name('reserva.pdf');
         Route::get('/consulta', [AdminConsultaController::class, 'index'])->name('consulta.index');
         Route::post('/consulta', [AdminConsultaController::class, 'buscar'])->name('consulta.buscar');
         Route::post('/consulta/buscar', [AdminConsultaController::class, 'buscarJson'])->name('consulta.buscar.json');

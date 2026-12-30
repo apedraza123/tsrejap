@@ -1,414 +1,305 @@
 @extends($operadorMode ? 'layouts.operador' : 'layouts.admin')
-@section('title','Fichas')
+
+@section('title', $operadorMode ? 'Listado y Filtros de Hoy' : 'Gestión y Búsqueda de Fichas')
 
 @section('content')
-
 @php
-  $operadorMode = $operadorMode ?? false;
-  $user = auth()->user();
-  $hoy  = now()->toDateString();
+    $operadorMode = $operadorMode ?? false;
+    $user = auth()->user();
+    $hoy  = now()->toDateString();
+    $baseRouteCsv = $operadorMode ? 'operador.fichas.csv_gestion' : 'admin.fichas.csv';
+    $baseRoutePdf = $operadorMode ? 'operador.fichas.pdf_gestion' : 'admin.fichas.pdf';
+    $resetRoute   = $operadorMode ? route('operador.fichas.index') : route('admin.fichas.index');
 @endphp
 
-<div class="adm-container">
-  <h1 class="h1">Fichas ({{ $operadorMode ? 'operador' : 'admin' }})</h1>
+<div
+    id="admin-fichas-config"
+    class="space-y-5"
+    data-estados='@json($estados->pluck("nombre", "id"))'
+    data-operador-mode="{{ $operadorMode ? '1' : '0' }}"
+    data-url-csv="{{ route($baseRouteCsv) }}"
+    data-url-pdf="{{ route($baseRoutePdf) }}"
+>
+    {{-- Tarjeta de filtros --}}
+    <form method="GET" class="bg-white border border-slate-200 rounded-xl p-5 shadow-sm space-y-4">
+        <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+            <div>
+                <label for="f_fecha_desde" class="block text-xs font-bold uppercase tracking-wide text-slate-600 mb-1">Desde</label>
+                <input
+                    id="f_fecha_desde"
+                    type="date"
+                    name="fecha_desde"
+                    value="{{ $operadorMode ? $hoy : request('fecha_desde') }}"
+                    {{ $operadorMode ? 'disabled' : '' }}
+                    class="w-full rounded-lg border-slate-300 text-sm focus:border-salvia-600 focus:ring-salvia-600 disabled:bg-slate-100"
+                >
+                @if($operadorMode)
+                    <input type="hidden" name="fecha_desde" value="{{ $hoy }}">
+                @endif
+            </div>
 
-  <form method="GET" class="card form-card" >
-    <div class="filtro-grid">
-      
-      {{-- Desde --}}
-      <div>
-        <label>Desde</label>
-        <input type="date" name="fecha_desde" class="control"
-               value="{{ $operadorMode ? $hoy : request('fecha_desde') }}"
-               {{ $operadorMode ? 'disabled' : '' }}>
-        @if($operadorMode)
-          <input type="hidden" name="fecha_desde" value="{{ $hoy }}">
-        @endif
-      </div>
+            <div>
+                <label for="f_fecha_hasta" class="block text-xs font-bold uppercase tracking-wide text-slate-600 mb-1">Hasta</label>
+                <input
+                    id="f_fecha_hasta"
+                    type="date"
+                    name="fecha_hasta"
+                    value="{{ $operadorMode ? $hoy : request('fecha_hasta') }}"
+                    {{ $operadorMode ? 'disabled' : '' }}
+                    class="w-full rounded-lg border-slate-300 text-sm focus:border-salvia-600 focus:ring-salvia-600 disabled:bg-slate-100"
+                >
+                @if($operadorMode)
+                    <input type="hidden" name="fecha_hasta" value="{{ $hoy }}">
+                @endif
+            </div>
 
-      {{-- Hasta --}}
-      <div>
-        <label>Hasta</label>
-        <input type="date" name="fecha_hasta" class="control"
-               value="{{ $operadorMode ? $hoy : request('fecha_hasta') }}"
-               {{ $operadorMode ? 'disabled' : '' }}>
-        @if($operadorMode)
-          <input type="hidden" name="fecha_hasta" value="{{ $hoy }}">
-        @endif
-      </div>
+            <div>
+                <label for="f_estado_id" class="block text-xs font-bold uppercase tracking-wide text-slate-600 mb-1">Estado</label>
+                <select id="f_estado_id" name="estado_id" class="w-full rounded-lg border-slate-300 text-sm focus:border-salvia-600 focus:ring-salvia-600">
+                    <option value="">Todos los estados</option>
+                    @foreach($estados as $e)
+                        <option value="{{ $e->id }}" {{ (string) request('estado_id') === (string) $e->id ? 'selected' : '' }}>
+                            {{ $e->nombre }}
+                        </option>
+                    @endforeach
+                </select>
+            </div>
 
-      <div>
-        <label>Estado</label>
-        <select name="estado_id" class="control">
-          <option value="">Todos</option>
-          @foreach($estados as $e)
-            <option value="{{ $e->id }}" {{ request('estado_id')==$e->id?'selected':'' }}>{{ $e->nombre }}</option>
-          @endforeach
-        </select>
-      </div>
+            <div>
+                <label for="f_servicio_id" class="block text-xs font-bold uppercase tracking-wide text-slate-600 mb-1">Servicio / Trámite</label>
+                <select id="f_servicio_id" name="servicio_id" class="w-full rounded-lg border-slate-300 text-sm focus:border-salvia-600 focus:ring-salvia-600">
+                    <option value="">Todos los servicios</option>
+                    @foreach($servicios as $s)
+                        <option value="{{ $s->id }}" {{ (string) request('servicio_id') === (string) $s->id ? 'selected' : '' }}>
+                            {{ $s->nombre }}
+                        </option>
+                    @endforeach
+                </select>
+            </div>
 
-      <div>
-        <label>Servicio</label>
-        <select name="servicio_id" class="control"> 
-          <option value="">Todos</option>
-          @foreach($servicios as $s)
-            <option value="{{ $s->id }}" {{ request('servicio_id')==$s->id?'selected':'' }}>{{ $s->nombre }}</option>
-          @endforeach
-        </select>
-      </div>
+            <div>
+                <label for="f_tipo_persona" class="block text-xs font-bold uppercase tracking-wide text-slate-600 mb-1">Prioridad</label>
+                <select id="f_tipo_persona" name="tipo_persona" class="w-full rounded-lg border-slate-300 text-sm focus:border-salvia-600 focus:ring-salvia-600">
+                    <option value="">Todas las categorías</option>
+                    @foreach($tiposPersonas as $tp)
+                        <option value="{{ $tp->sigla }}" {{ request('tipo_persona') === $tp->sigla ? 'selected' : '' }}>
+                            {{ $tp->nombre }}
+                        </option>
+                    @endforeach
+                </select>
+            </div>
 
-      <div>
-        <label>Prioridad</label>
-        {{-- CAMBIO DINÁMICO: Cargamos las opciones desde la base de datos --}}
-        <select name="tipo_persona" class="control">
-          <option value="">Todas</option>
-          @foreach($tiposPersonas as $tp)
-            <option value="{{ $tp->sigla }}" {{ request('tipo_persona') == $tp->sigla ? 'selected' : '' }}>
-                {{ $tp->nombre }}
-            </option>
-          @endforeach
-        </select>
-      </div>
+            <div>
+                <label for="f_atendido_por" class="block text-xs font-bold uppercase tracking-wide text-slate-600 mb-1">Atendido por</label>
+                @if($operadorMode)
+                    <select id="f_atendido_por" class="w-full rounded-lg border-slate-300 text-sm bg-slate-100" disabled>
+                        <option value="{{ $user->id }}" selected>{{ $user->name }}</option>
+                    </select>
+                @else
+                    <select id="f_atendido_por" name="atendido_por" class="w-full rounded-lg border-slate-300 text-sm focus:border-salvia-600 focus:ring-salvia-600">
+                        <option value="">Todos los operadores</option>
+                        @foreach($usuarios as $u)
+                            <option value="{{ $u->id }}" {{ (string) request('atendido_por') === (string) $u->id ? 'selected' : '' }}>
+                                {{ $u->name }}
+                            </option>
+                        @endforeach
+                    </select>
+                @endif
+            </div>
 
-      <div>
-        <label>Atendido por</label>
-        @if($operadorMode)
-          <select class="control" disabled>
-            <option value="{{ $user->id }}" selected>{{ $user->name }}</option>
-          </select>
-        @else
-          <select name="atendido_por" class="control">
-            <option value="">Todos</option>
-            @foreach($usuarios as $u)
-              <option value="{{ $u->id }}" {{ request('atendido_por')==$u->id ? 'selected' : '' }}>
-                {{ $u->name }}
-              </option>
-            @endforeach
-          </select>
-        @endif
-      </div>
+            <div>
+                <label for="f_ci" class="block text-xs font-bold uppercase tracking-wide text-slate-600 mb-1">Documento (CI / Pasaporte)</label>
+                <input
+                    id="f_ci"
+                    type="text"
+                    name="ci"
+                    value="{{ request('ci') }}"
+                    placeholder="Ej: 8383001"
+                    maxlength="25"
+                    class="w-full rounded-lg border-slate-300 text-sm uppercase focus:border-salvia-600 focus:ring-salvia-600"
+                >
+            </div>
 
-      <div>
-        <label>CI / Código verificación</label>
-        <div class="filtro-duo">
-          <input type="text" name="ci" value="{{ request('ci') }}" placeholder="Ej: 8383001" class="control inp inp-ci"/>
-          <input type="text" name="verify_code" value="{{ request('verify_code') }}" placeholder="Ej: NQCDYSRE06" maxlength="20" oninput="this.value=this.value.replace(/[^A-Za-z0-9]/g,'').toUpperCase()" class="control inp inp-verify"/>
+            <div>
+                <label for="f_verify_code" class="block text-xs font-bold uppercase tracking-wide text-slate-600 mb-1">Cód. Verificación</label>
+                <input
+                    id="f_verify_code"
+                    type="text"
+                    name="verify_code"
+                    value="{{ request('verify_code') }}"
+                    placeholder="Ej: NQCDYSRE06"
+                    maxlength="20"
+                    data-alnum-upper
+                    class="w-full rounded-lg border-slate-300 text-sm uppercase font-mono focus:border-salvia-600 focus:ring-salvia-600"
+                >
+            </div>
         </div>
-      </div>
-    </div>
 
-    <div class="acciones-filtro" style="display: flex; gap: 10px; align-items: center;">
-        <button type="submit" class="btnReFil" style="background:#2563eb; color:white; border:none; cursor:pointer;">
-            <i class="fas fa-filter"></i> Filtrar
-        </button>
-
-        @php 
-            $baseRouteCsv = $operadorMode ? 'operador.fichas.csv_gestion' : 'admin.fichas.csv'; 
-            $baseRoutePdf = $operadorMode ? 'operador.fichas.pdf_gestion' : 'admin.fichas.pdf';
-        @endphp
-
-        <a href="#" id="btnExportarCsv" class="btnReFil" style="background-color: #16a34a; color:white; text-decoration:none;">
-            <i class="fas fa-file-csv"></i> Exportar CSV
-        </a>
-
-        <a href="#" id="btnExportarPdf" class="btnReFil" style="background-color: #c0392b; color:white; text-decoration:none;" target="_blank">
-            <i class="fas fa-file-pdf"></i> Descargar PDF
-        </a>
-    </div>
-  </form>
-
-  <div class="card contenedor-tabla-scroll">
-    <table class="tabla-datos">
-      <colgroup>
-        <col class="col-fecha">
-        <col class="col-num">
-        <col class="col-nombre">
-        <col class="col-ci">
-        <col class="col-email">
-        <col class="col-servicio">
-        <col class="col-estado">
-        <col class="col-atendido">
-        <col class="col-codigo-apostilla"> <col class="col-codigo">
-        <col class="col-acciones">
-      </colgroup>
-
-      <thead>
-        <tr>
-          <th>Fecha</th>
-          <th>#</th>
-          <th>Nombre</th>
-          <th>CI</th>
-          <th>Correo</th>
-          <th>Servicio</th>
-          <th>Estado</th>
-          <th>Atendido por</th>
-          <th>Apostilla</th> <th>Código verificación</th>
-          <th>Acciones</th>
-        </tr>
-      </thead>
-
-      <tbody>
-        @forelse($fichas as $f)
-          <tr data-row-id="{{ $f->id }}">
-            <td>{{ optional($f->fecha_reserva)->format('Y-m-d') ?? $f->fecha_reserva }}</td>
-            <td>
-                {{-- CAMBIO DINÁMICO: Badge con color de Base de Datos --}}
-                @php 
-                    $color = $f->tipoPersona->color_badge ?? '#f1f5f9';
-                    $texto = ($f->tipoPersona->prioridad ?? 9) < 5 ? '#92400e' : '#374151';
-                @endphp
-                <span style="background-color: {{ $color }}; color: {{ $texto }}; padding: 4px 8px; border-radius: 6px; font-weight: 800; border: 1px solid rgba(0,0,0,0.1); display: inline-block;">
-                    {{ $f->codigo_completo }}
-                </span>
-            </td>
-            <td>
-              {{ $f->persona->nombre ?? '' }}
-              {{ $f->persona->apellido_paterno ?? '' }}
-              {{ $f->persona->apellido_materno ?? '' }}
-            </td>
-            <td>
-                {{ $f->persona->ci ?? '' }}
-                @if($f->persona?->ci_ext)
-                    - {{ $f->persona->ci_ext }}
-                @endif
-            </td>
-
-            <td>
-                {{ $f->persona->email ?? '—' }}
-            </td>
-
-            <td>
-                {{ $f->servicio->nombre ?? '' }}
-            </td>
-            <td>
-                <span class="badge-estado {{ ($f->estado->nombre ?? '') === 'Atendido'
-                    ? 'atendido'
-                    : (mb_strtolower($f->estado->nombre ?? '', 'UTF-8')) }}">
-                {{ $f->estado->nombre ?? 'Pendiente' }}
-              </span>
-            </td>
-            <td class="cell-atendido-por">
-                @if($f->atendidoPor)
-                    {{ $f->atendidoPor->name }}
-                @elseif($f->operadorAsignado)
-                    <span class="text-muted">{{ $f->operadorAsignado->name }} (En revisión)</span>
-                @else
-                    <span class="text-muted">—</span>
-                @endif
-            </td>
-            {{-- CELDA DE APOSTILLA --}}
-            <td>
-                @if($f->codigo_apostilla)
-                    <span style="color: #2563eb; font-weight: bold; font-family: monospace;">{{ $f->codigo_apostilla }}</span>
-                @else
-                    <span class="text-muted">No requiere</span>
-                @endif
-            </td>
-            <td>
-              @if($f->verify_code)
-                <a href="{{ route('verificar.show', $f->verify_code) }}" target="_blank" rel="noopener">
-                  {{ $f->verify_code }}
+        <div class="pt-2 border-t border-slate-100 flex flex-wrap items-center justify-between gap-3">
+            <div class="flex flex-wrap items-center gap-2">
+                <button
+                    type="submit"
+                    class="inline-flex items-center justify-center px-4 py-2 rounded-lg bg-salvia-600 hover:bg-salvia-700 text-white text-xs font-bold uppercase tracking-wider shadow-sm transition"
+                >
+                    Aplicar Filtros
+                </button>
+                <a
+                    href="{{ $resetRoute }}"
+                    class="inline-flex items-center justify-center px-3.5 py-2 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-semibold transition"
+                >
+                    Limpiar
                 </a>
-              @else
-                <span class="text-muted">—</span>
-              @endif
-            </td>
-            <td class="cell-acciones">
-              <a href="#"
-                 class="btn-logout btn-ver"
-                 data-url="{{ route('fichas.update', $f->id) }}"
-                 data-estado-id="{{ $f->estado_id }}"
-                 data-persona="{{ trim(($f->persona->nombre ?? '').' '.($f->persona->apellido_paterno ?? '').' '.($f->persona->apellido_materno ?? '')) }}"
-                 data-fecha="{{ optional($f->fecha_reserva)->format('d/m/Y') ?? \Carbon\Carbon::parse($f->fecha_reserva)->format('d/m/Y') }}"
-                 data-ci="{{ ($f->persona->ci ?? '') . ($f->persona?->ci_ext ? ' - '.$f->persona->ci_ext : '') }}">
-                Editar
-              </a>
-            </td>
-          </tr>
-        @empty
-          <tr><td colspan="11">Sin resultados.</td></tr>
-        @endforelse
-      </tbody>
-    </table>
-  </div>
+            </div>
 
-  <div class="paginacion-admin" style="margin-top: 20px; display: flex; justify-content: center;">
-      {{ $fichas->links() }}
-  </div>
+            <div class="flex flex-wrap items-center gap-2">
+                <button
+                    type="button"
+                    id="btnExportarCsv"
+                    class="inline-flex items-center justify-center px-3.5 py-2 rounded-lg bg-salvia-50 hover:bg-salvia-100 text-salvia-800 border border-salvia-200 text-xs font-bold transition"
+                >
+                    Exportar CSV
+                </button>
+                <button
+                    type="button"
+                    id="btnExportarPdf"
+                    class="inline-flex items-center justify-center px-3.5 py-2 rounded-lg bg-arena-100 hover:bg-arena-200 text-arena-800 border border-arena-300 text-xs font-bold transition"
+                >
+                    Reporte PDF
+                </button>
+            </div>
+        </div>
+    </form>
+
+    {{-- Tabla responsiva --}}
+    <div class="bg-white border border-slate-200 rounded-xl shadow-sm overflow-hidden">
+        <div class="overflow-x-auto">
+            <table class="adm-table">
+                <thead>
+                    <tr>
+                        <th>Fecha</th>
+                        <th># Ficha</th>
+                        <th>Ciudadano</th>
+                        <th>Documento</th>
+                        <th>Correo</th>
+                        <th>Servicio</th>
+                        <th>Estado</th>
+                        <th>Atendido por</th>
+                        <th>Cód. Externo</th>
+                        <th>Verificación</th>
+                        <th>Acciones</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @forelse($fichas as $f)
+                        @php
+                            $prioridadNum = (int) ($f->tipoPersona->prioridad ?? 9);
+                            $esPreferencial = $prioridadNum < 5;
+                            $estadoNom = $f->estado->nombre ?? 'Pendiente';
+                            $estadoClass = mb_strtolower(trim($estadoNom), 'UTF-8');
+                            $nombreCompleto = trim(($f->persona->nombre ?? '') . ' ' . ($f->persona->apellido_paterno ?? '') . ' ' . ($f->persona->apellido_materno ?? ''));
+                            $docCompleto = ($f->persona->ci ?? '') . ($f->persona?->ci_ext ? ' - ' . $f->persona->ci_ext : '');
+                        @endphp
+                        <tr data-row-id="{{ $f->id }}">
+                            <td class="whitespace-nowrap text-slate-600">
+                                {{ optional($f->fecha_reserva)->format('d/m/Y') ?? $f->fecha_reserva }}
+                            </td>
+                            <td>
+                                <span class="ficha-chip {{ $esPreferencial ? 'ficha-chip-preferencial' : 'ficha-chip-general' }}">
+                                    {{ $f->codigo_completo }}
+                                </span>
+                            </td>
+                            <td class="font-medium text-slate-900">
+                                {{ $nombreCompleto }}
+                            </td>
+                            <td class="whitespace-nowrap font-mono text-xs text-slate-700">
+                                {{ $docCompleto }}
+                            </td>
+                            <td class="text-xs text-slate-600 max-w-[180px] truncate" title="{{ $f->persona->email ?? '' }}">
+                                {{ $f->persona->email ?? '—' }}
+                            </td>
+                            <td class="text-xs text-slate-700">
+                                {{ $f->servicio->nombre ?? '—' }}
+                            </td>
+                            <td>
+                                <span class="badge-estado {{ $estadoClass }}">
+                                    {{ $estadoNom }}
+                                </span>
+                            </td>
+                            <td class="cell-atendido-por text-xs text-slate-600">
+                                @if($f->atendidoPor)
+                                    {{ $f->atendidoPor->name }}
+                                @elseif($f->operadorAsignado)
+                                    <span class="text-arena-700 font-medium">{{ $f->operadorAsignado->name }} (Revisión)</span>
+                                @else
+                                    <span class="text-slate-400">—</span>
+                                @endif
+                            </td>
+                            <td class="whitespace-nowrap">
+                                @if($f->codigo_apostilla)
+                                    <span class="font-mono text-xs font-bold text-salvia-800">{{ $f->codigo_apostilla }}</span>
+                                @else
+                                    <span class="text-xs text-slate-400">No requiere</span>
+                                @endif
+                            </td>
+                            <td class="whitespace-nowrap">
+                                @if($f->verify_code)
+                                    <a
+                                        href="{{ route('verificar.show', $f->verify_code) }}"
+                                        target="_blank"
+                                        rel="noopener"
+                                        class="font-mono text-xs font-semibold text-salvia-700 hover:underline"
+                                    >
+                                        {{ $f->verify_code }}
+                                    </a>
+                                @else
+                                    <span class="text-slate-400">—</span>
+                                @endif
+                            </td>
+                            <td class="whitespace-nowrap">
+                                <div class="flex items-center gap-1.5">
+                                    <button
+                                        type="button"
+                                        class="btn-ver inline-flex items-center px-2.5 py-1.5 rounded-lg bg-salvia-50 hover:bg-salvia-600 text-salvia-800 hover:text-white border border-salvia-200 text-xs font-bold transition"
+                                        data-url="{{ route('fichas.update', $f->id) }}"
+                                        data-estado-id="{{ $f->estado_id }}"
+                                        data-num-ficha="{{ $f->codigo_completo }}"
+                                        data-persona="{{ $nombreCompleto }}"
+                                        data-fecha="{{ optional($f->fecha_reserva)->format('d/m/Y') ?? \Carbon\Carbon::parse($f->fecha_reserva)->format('d/m/Y') }}"
+                                        data-ci="{{ $docCompleto }}"
+                                    >
+                                        Estado
+                                    </button>
+
+                                    @if(! empty($f->signed_pdf_url))
+                                        <a
+                                            href="{{ $f->signed_pdf_url }}"
+                                            class="inline-flex items-center px-2.5 py-1.5 rounded-lg bg-arena-50 hover:bg-arena-200 text-arena-700 border border-arena-300 text-xs font-bold transition"
+                                            title="Descargar comprobante PDF firmado"
+                                        >
+                                            PDF
+                                        </a>
+                                    @endif
+                                </div>
+                            </td>
+                        </tr>
+                    @empty
+                        <tr>
+                            <td colspan="11" class="text-center py-10 text-sm text-slate-500">
+                                No se encontraron fichas con los criterios seleccionados.
+                            </td>
+                        </tr>
+                    @endforelse
+                </tbody>
+            </table>
+        </div>
+
+        <div class="px-4 py-3 border-t border-slate-100 bg-slate-50/50">
+            {{ $fichas->links() }}
+        </div>
+    </div>
 </div>
 @endsection
 
 @push('scripts')
-<script>
-(function () {
-  const ESTADOS_ALL   = @json($estados->pluck('nombre','id')); 
-  const OPERADOR_MODE = @json($operadorMode);
-  const token = document.querySelector('meta[name="csrf-token"]')?.getAttribute('content') || '';
-
-  function norm(s){ return (s||'').toString().trim().toLowerCase(); }
-
-  function idByName(name) {
-    const target = norm(name);
-    for (const [id, nombre] of Object.entries(ESTADOS_ALL)) {
-      if (norm(nombre) === target) return String(id);
-    }
-    return null;
-  }
-
-  const ID_PENDIENTE = idByName('Pendiente');
-  const ID_REVISION  = idByName('Revisión') || idByName('Revision');
-  const ID_ATENDIDO  = idByName('Atendido');
-  const ID_CANCELADO = idByName('Cancelado');
-
-  function badgeClassFrom(nombre) {
-    const n = norm(nombre);
-    if (n === 'atendido')  return 'atendido';
-    if (n === 'pendiente') return 'pendiente';
-    if (n === 'revision' || n === 'revisión') return 'revision';
-    if (n === 'observado') return 'observado';
-    if (n === 'cancelado') return 'cancelado';
-    return 'pendiente';
-  }
-
-  function allowedTransitions(fromId) {
-    const f = String(fromId);
-    
-    // Si ya está atendido o cancelado, no permitimos cambiar el estado
-    if (f === String(ID_ATENDIDO) || f === String(ID_CANCELADO)) return [];
-    
-    // ¡LA MAGIA AQUÍ TAMBIÉN! Desde Pendiente o Revisión permitimos todo lo útil
-    if (f === String(ID_PENDIENTE) || f === String(ID_REVISION)) {
-      return [ID_ATENDIDO, ID_CANCELADO, ID_REVISION].filter(Boolean);
-    }
-    
-    return [];
-  }
-
-  function buildSelectHtml(currentId) {
-    // Si es ADMIN, le mostramos todos los estados sin restricción
-    if (!OPERADOR_MODE) {
-      let html = '<select id="swEstado" class="swal2-select" style="min-width:240px">';
-      for (const [id, nombre] of Object.entries(ESTADOS_ALL)) {
-        html += `<option value="${id}" ${String(id)===String(currentId)?'selected':''}>${nombre}</option>`;
-      }
-      html += '</select>';
-      return html;
-    }
-
-    // Si es OPERADOR, aplicamos las reglas de transición
-    const allowed = allowedTransitions(currentId);
-    
-    if (!allowed.length) {
-      return `<div style="margin-top:10px;color:#b00;font-weight:bold;">Ficha finalizada. No puedes cambiar el estado.</div>`;
-    }
-
-    // Definimos el orden en el que queremos que aparezcan
-    const ordered = [ID_ATENDIDO, ID_CANCELADO, ID_REVISION].filter(Boolean);
-
-    let html = '<select id="swEstado" class="swal2-select" style="min-width:240px">';
-    for (const id of ordered) {
-      // Validamos que el ID esté permitido Y que NO sea el estado actual
-      if (allowed.includes(String(id)) && String(id) !== String(currentId)) {
-        html += `<option value="${id}">${ESTADOS_ALL[id]}</option>`;
-      }
-    }
-    html += '</select>';
-    
-    return html;
-  }
-
-  document.addEventListener('click', async (ev) => {
-    const btn = ev.target.closest('.btn-ver');
-    if (!btn) return;
-    ev.preventDefault();
-
-    const url       = btn.dataset.url;
-    const persona   = btn.dataset.persona || '';
-    const fecha     = btn.dataset.fecha || '';
-    const ci        = btn.dataset.ci || '';
-    const estadoId  = btn.dataset.estadoId;
-
-    const { value: nuevoEstado } = await Swal.fire({
-      title: 'Editar estado',
-      html: `
-        <div style="text-align:left;margin-bottom:8px">
-          <div><strong>Persona:</strong> ${persona}</div>
-          <div><strong>CI:</strong> ${ci}</div>
-          <div><strong>Fecha de reserva:</strong> ${fecha}</div>
-        </div>
-        ${buildSelectHtml(estadoId)}
-      `,
-      focusConfirm: false,
-      showCancelButton: true,
-      confirmButtonText: 'Guardar',
-      cancelButtonText: 'Cancelar',
-      preConfirm: () => {
-        const sel = document.getElementById('swEstado');
-        return sel ? sel.value : null;
-      }
-    });
-
-    if (!nuevoEstado) return;
-
-    try {
-      const res = await fetch(url, {
-        method: 'PUT',
-        headers: {
-          'Accept': 'application/json',
-          'Content-Type': 'application/json',
-          'X-CSRF-TOKEN': token,
-          'X-Requested-With': 'XMLHttpRequest'
-        },
-        body: JSON.stringify({ estado_id: nuevoEstado })
-      });
-
-      const data = await res.json();
-      if (!res.ok || !data.ok) throw new Error(data.message || 'No se pudo actualizar');
-
-      const row   = btn.closest('tr');
-      const badge = row.querySelector('.badge-estado');
-      const cellAtendidoPor = row.querySelector('.cell-atendido-por');
-
-      if (badge) {
-        badge.textContent = data.estado;
-        badge.className   = 'badge-estado ' + (data.badge_class || badgeClassFrom(data.estado));
-      }
-
-      btn.dataset.estadoId = data.estado_id;
-
-      if (cellAtendidoPor) {
-        cellAtendidoPor.textContent = data.atendido_por || '—';
-      }
-
-      Swal.fire({ icon: 'success', title: 'Actualizado', timer: 1200, showConfirmButton: false });
-    } catch (err) {
-      Swal.fire({ icon: 'error', title: 'Error', text: err.message || 'Ocurrió un problema' });
-    }
-  });
-})();
-
-document.addEventListener('DOMContentLoaded', function() {
-    function ejecutarExportacion(tipo) {
-        const params = new URLSearchParams({
-            fecha_desde: document.querySelector('input[name="fecha_desde"]').value,
-            fecha_hasta: document.querySelector('input[name="fecha_hasta"]').value,
-            estado_id: document.querySelector('select[name="estado_id"]').value,
-            servicio_id: document.querySelector('select[name="servicio_id"]').value,
-            tipo_persona: document.querySelector('select[name="tipo_persona"]').value,
-            ci: document.querySelector('input[name="ci"]').value,
-            verify_code: document.querySelector('input[name="verify_code"]').value,
-            atendido_por: document.querySelector('select[name="atendido_por"]')?.value || ''
-        });
-
-        const baseUrl = (tipo === 'csv') 
-            ? "{{ route($baseRouteCsv) }}" 
-            : "{{ route($baseRoutePdf) }}";
-
-        window.location.href = baseUrl + '?' + params.toString();
-    }
-
-    document.getElementById('btnExportarCsv').addEventListener('click', e => { e.preventDefault(); ejecutarExportacion('csv'); });
-    document.getElementById('btnExportarPdf').addEventListener('click', e => { e.preventDefault(); ejecutarExportacion('pdf'); });
-});
-</script>
+    @vite(['resources/js/adminFichas.js'])
 @endpush

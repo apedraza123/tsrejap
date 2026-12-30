@@ -1,81 +1,119 @@
 <?php
 
+declare(strict_types=1);
+
 namespace App\Http\Controllers;
 
+use App\Models\Bloqueo;
+use App\Models\Capacidad;
 use App\Models\EventoCalendario;
-use App\Models\Feriado;
-use Illuminate\Http\Request;
-use Illuminate\Support\Facades\DB;
+use App\Models\Servicio;
+use App\Models\Sucursal;
+use App\Services\DayPolicy;
 use Carbon\Carbon;
+use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\DB;
 
 class AdminCalendarioController extends Controller
 {
-    /**
-     * Bloquea o desbloquea una fecha.
-     * - Evita duplicar si el último estado ya coincide (no-op).
-     * - Modo "set": limpia historial de esa fecha antes de insertar (opcional).
-     *
-     * Body esperado:
-     *  - fecha: string Y-m-d (obligatorio)
-     *  - accion: 'bloqueo' | 'desbloqueo' (obligatorio)
-     *  - motivo: string (opcional)
-     *  - set: bool (opcional, default false)
-     */
-
-    // En App\Http\Controllers\AdminCalendarioController
-  public function view()
+    public function view()
     {
-        // 1. Usamos la lógica blindada: traemos todo ordenado por ID ascendente
-        $eventos = EventoCalendario::whereIn('tipo', ['bloqueo', 'desbloqueo'])
+        $user = Auth::user();
+        $sucursal = ($user && $user->sucursal_id)
+            ? (Sucursal::find($user->sucursal_id) ?? Sucursal::porDefecto())
+            : Sucursal::porDefecto();
+
+        $bloqueos = Bloqueo::with(['procedimiento', 'sucursal'])
+            ->activos()
+            ->where(function ($q) use ($sucursal) {
+                $q->whereNull('sucursal_id')
+                  ->orWhere('sucursal_id', $sucursal->id);
+            })
             ->orderBy('id', 'asc')
-            ->get(['fecha', 'tipo', 'motivo']);
+            ->get();
 
         $estados = [];
-        // 2. Colapsamos el historial: la última acción registrada sobrescribe a las anteriores
-        foreach ($eventos as $ev) {
-            $f = \Carbon\Carbon::parse($ev->fecha)->toDateString();
-            $estados[$f] = [
-                'tipo' => $ev->tipo,
-                'motivo' => $ev->motivo
-            ];
+        $feriados = [];
+
+        foreach ($bloqueos as $b) {
+            if ($b->tipo === Bloqueo::TIPO_FERIADO) {
+                if ($b->recurrente_anual && $b->dia_mes) {
+                    $feriados[] = $b->dia_mes;
+                } elseif ($b->fecha_inicio) {
+                    $feriados[] = Carbon::parse($b->fecha_inicio)->toDateString();
+                }
+                continue;
+            }
+
+            if ($b->procedimiento_id !== null || ! $b->fecha_inicio) {
+                continue;
+            }
+
+            $inicio = Carbon::parse($b->fecha_inicio)->startOfDay();
+            $fin    = $b->fecha_fin ? Carbon::parse($b->fecha_fin)->startOfDay() : $inicio->copy();
+
+            $cursor = $inicio->copy();
+            $guard  = 0;
+            while ($cursor->lte($fin) && $guard < 366) {
+                $estados[$cursor->toDateString()] = [
+                    'tipo'   => $b->tipo === Bloqueo::TIPO_BLOQUEO ? 'bloqueo' : 'desbloqueo',
+                    'motivo' => $b->motivo,
+                ];
+                $cursor->addDay();
+                $guard++;
+            }
         }
 
-        $fechasBloqueadas = [];
+        $fechasBloqueadas    = [];
         $fechasDesbloqueadas = [];
-        
-        // 3. Separamos según el estado final de cada fecha
+
         foreach ($estados as $f => $data) {
             if ($data['tipo'] === 'bloqueo') {
-                // Guardamos como diccionario para incluir el motivo
                 $fechasBloqueadas[$f] = $data['motivo'] ?: 'Día deshabilitado por administración';
             } else {
                 $fechasDesbloqueadas[] = $f;
             }
         }
 
-        // 4. MUY IMPORTANTE: Forzamos a que sea un objeto para que tu JavaScript 
-        // pueda usar fechasBloqueadas.hasOwnProperty(fecha) sin fallar.
         $fechasBloqueadas = (object) $fechasBloqueadas;
+        $feriados         = array_values(array_unique($feriados));
 
-        // Feriados: devolver 'MM-DD' para recurrentes y 'YYYY-MM-DD' para fijos
-        $feriados = Feriado::all()->map(function ($f) {
-            if ($f->recurrente) {
-                return \Carbon\Carbon::parse($f->fecha)->format('m-d');
-            }
-            return \Carbon\Carbon::parse($f->fecha)->toDateString();
-        })->values()->all();
+        $diasBloqueadosSemana = Capacidad::query()
+            ->where('sucursal_id', $sucursal->id)
+            ->whereNull('procedimiento_id')
+            ->whereNull('fecha_especifica')
+            ->where('activo', false)
+            ->pluck('dia_semana')
+            ->map(fn ($d) => (int) $d)
+            ->all();
 
-        // 0=Domingo, 6=Sábado (bloqueados por defecto)
-        $diasBloqueadosSemana = [0, 6];
+        if (empty($diasBloqueadosSemana)) {
+            $diasBloqueadosSemana = [0, 6];
+        }
+
+        $servicios = Servicio::activos()->orderBy('nombre')->get(['id', 'nombre']);
+
+        $listaBloqueos = Bloqueo::with(['procedimiento', 'sucursal'])
+            ->activos()
+            ->where(function ($q) use ($sucursal) {
+                $q->whereNull('sucursal_id')
+                  ->orWhere('sucursal_id', $sucursal->id);
+            })
+            ->orderByDesc('id')
+            ->paginate(12);
 
         return view('admin.calendario.calendario', compact(
+            'sucursal',
             'fechasBloqueadas',
             'fechasDesbloqueadas',
             'feriados',
-            'diasBloqueadosSemana'
+            'diasBloqueadosSemana',
+            'servicios',
+            'listaBloqueos'
         ));
     }
-    
+
     public function override(Request $request)
     {
         $data = $request->validate([
@@ -85,127 +123,154 @@ class AdminCalendarioController extends Controller
             'set'    => ['nullable', 'boolean'],
         ]);
 
-        $fecha  = Carbon::parse($data['fecha'])->toDateString();
-        $accion = $data['accion'];
-        $motivo = $data['motivo'] ?? null;
-        $set    = (bool)($data['set'] ?? false);
+        $user = $request->user();
+        $sucursal = ($user && $user->sucursal_id)
+            ? (Sucursal::find($user->sucursal_id) ?? Sucursal::porDefecto())
+            : Sucursal::porDefecto();
 
-        // Último evento para esa fecha
-        $ultimo = EventoCalendario::whereDate('fecha', $fecha)
-            ->whereIn('tipo', ['bloqueo','desbloqueo'])
-            ->latest('created_at') // si no confías en created_at, usa latest('id')
-            ->first();
+        $fecha     = Carbon::parse($data['fecha'])->toDateString();
+        $accion    = $data['accion'];
+        $motivo    = $data['motivo'] ?? ($accion === 'bloqueo' ? 'Día deshabilitado por administración' : 'Habilitación administrativa');
+        $tipoNuevo = $accion === 'bloqueo' ? Bloqueo::TIPO_BLOQUEO : Bloqueo::TIPO_HABILITACION;
 
-        // (A) Modo "set": limpia todo lo de esa fecha y deja solo el estado deseado
-        if ($set) {
-            DB::transaction(function () use ($fecha, $accion, $motivo, $request) {
-                EventoCalendario::whereDate('fecha', $fecha)->delete();
+        DB::transaction(function () use ($sucursal, $fecha, $accion, $tipoNuevo, $motivo, $user): void {
+            Bloqueo::query()
+                ->where('sucursal_id', $sucursal->id)
+                ->whereNull('procedimiento_id')
+                ->whereIn('tipo', [Bloqueo::TIPO_BLOQUEO, Bloqueo::TIPO_HABILITACION])
+                ->whereDate('fecha_inicio', $fecha)
+                ->whereDate('fecha_fin', $fecha)
+                ->delete();
 
-                EventoCalendario::create([
-                    'fecha'      => $fecha,
-                    'tipo'       => $accion,
-                    'motivo'     => $motivo,
-                    'usuario_id' => optional($request->user())->id,
-                ]);
-            });
-
-            return response()->json([
-                'status' => 'ok',
-                'mode'   => 'set',
-                'fecha'  => $fecha,
-                'nuevo'  => $accion,
+            Bloqueo::create([
+                'sucursal_id'      => $sucursal->id,
+                'procedimiento_id' => null,
+                'tipo'             => $tipoNuevo,
+                'fecha_inicio'     => $fecha,
+                'fecha_fin'        => $fecha,
+                'recurrente_anual' => false,
+                'motivo'           => $motivo,
+                'usuario_id'       => $user?->id,
+                'activo'           => true,
             ]);
-        }
 
-        // (B) Modo "append": solo inserta si cambia el estado final (evita duplicado)
-        if ($ultimo && $ultimo->tipo === $accion) {
-            // No hay cambio real → no insertamos nada
-            return response()->json([
-                'status' => 'no_change',
-                'fecha'  => $fecha,
-                'actual' => $ultimo->tipo,
+            EventoCalendario::create([
+                'fecha'      => $fecha,
+                'tipo'       => $accion,
+                'motivo'     => $motivo,
+                'usuario_id' => $user?->id,
             ]);
-        }
+        });
 
-        // Cambia el estado → insertamos un nuevo evento (último evento gana)
-        $created = EventoCalendario::create([
-            'fecha'      => $fecha,
-            'tipo'       => $accion,
-            'motivo'     => $motivo,
-            'usuario_id' => optional($request->user())->id,
-        ]);
+        DayPolicy::flushCache($sucursal->id, $fecha);
 
         return response()->json([
             'status' => 'ok',
-            'mode'   => 'append',
             'fecha'  => $fecha,
             'nuevo'  => $accion,
-            'event_id' => $created->id,
         ]);
     }
 
-    /**
-     * Versión batch para varias fechas.
-     * Body:
-     *  - fechas: array de strings Y-m-d (obligatorio)
-     *  - accion: 'bloqueo' | 'desbloqueo' (obligatorio)
-     *  - motivo: string (opcional)
-     *  - set: bool (opcional)
-     */
     public function overrideBatch(Request $request)
     {
         $data = $request->validate([
-            'fechas' => ['required', 'array', 'min:1'],
+            'fechas'   => ['required', 'array', 'min:1'],
             'fechas.*' => ['required', 'date_format:Y-m-d'],
-            'accion' => ['required', 'in:bloqueo,desbloqueo'],
-            'motivo' => ['nullable', 'string', 'max:255'],
-            'set'    => ['nullable', 'boolean'],
+            'accion'   => ['required', 'in:bloqueo,desbloqueo'],
+            'motivo'   => ['nullable', 'string', 'max:255'],
         ]);
 
-        $accion = $data['accion'];
-        $motivo = $data['motivo'] ?? null;
-        $set    = (bool)($data['set'] ?? false);
-        $uid    = optional($request->user())->id;
+        $user = $request->user();
+        $sucursal = ($user && $user->sucursal_id)
+            ? (Sucursal::find($user->sucursal_id) ?? Sucursal::porDefecto())
+            : Sucursal::porDefecto();
 
+        $accion    = $data['accion'];
+        $tipoNuevo = $accion === 'bloqueo' ? Bloqueo::TIPO_BLOQUEO : Bloqueo::TIPO_HABILITACION;
+        $motivo    = $data['motivo'] ?? ($accion === 'bloqueo' ? 'Día deshabilitado por administración' : 'Habilitación administrativa');
         $resultados = [];
 
-        DB::transaction(function () use (&$resultados, $data, $accion, $motivo, $set, $uid) {
+        DB::transaction(function () use (&$resultados, $data, $sucursal, $accion, $tipoNuevo, $motivo, $user): void {
             foreach ($data['fechas'] as $f) {
                 $fecha = Carbon::parse($f)->toDateString();
 
-                if ($set) {
-                    EventoCalendario::whereDate('fecha', $fecha)->delete();
-                    EventoCalendario::create([
-                        'fecha'      => $fecha,
-                        'tipo'       => $accion,
-                        'motivo'     => $motivo,
-                        'usuario_id' => $uid,
-                    ]);
-                    $resultados[] = ['fecha' => $fecha, 'mode' => 'set', 'nuevo' => $accion];
-                    continue;
-                }
+                Bloqueo::query()
+                    ->where('sucursal_id', $sucursal->id)
+                    ->whereNull('procedimiento_id')
+                    ->whereIn('tipo', [Bloqueo::TIPO_BLOQUEO, Bloqueo::TIPO_HABILITACION])
+                    ->whereDate('fecha_inicio', $fecha)
+                    ->whereDate('fecha_fin', $fecha)
+                    ->delete();
 
-                $ultimo = EventoCalendario::whereDate('fecha', $fecha)
-                    ->whereIn('tipo', ['bloqueo','desbloqueo'])
-                    ->latest('created_at')
-                    ->first();
-
-                if ($ultimo && $ultimo->tipo === $accion) {
-                    $resultados[] = ['fecha' => $fecha, 'mode' => 'append', 'status' => 'no_change', 'actual' => $ultimo->tipo];
-                    continue;
-                }
-
-                EventoCalendario::create([
-                    'fecha'      => $fecha,
-                    'tipo'       => $accion,
-                    'motivo'     => $motivo,
-                    'usuario_id' => $uid,
+                Bloqueo::create([
+                    'sucursal_id'      => $sucursal->id,
+                    'procedimiento_id' => null,
+                    'tipo'             => $tipoNuevo,
+                    'fecha_inicio'     => $fecha,
+                    'fecha_fin'        => $fecha,
+                    'recurrente_anual' => false,
+                    'motivo'           => $motivo,
+                    'usuario_id'       => $user?->id,
+                    'activo'           => true,
                 ]);
 
-                $resultados[] = ['fecha' => $fecha, 'mode' => 'append', 'nuevo' => $accion, 'status' => 'ok'];
+                $resultados[] = ['fecha' => $fecha, 'nuevo' => $accion, 'status' => 'ok'];
             }
         });
 
+        DayPolicy::flushCache($sucursal->id);
+
         return response()->json(['results' => $resultados]);
+    }
+
+    public function storeBloqueo(Request $request)
+    {
+        $validated = $request->validate([
+            'tipo'             => ['required', 'in:FERIADO,BLOQUEO,HABILITACION'],
+            'alcance_nacional' => ['nullable', 'boolean'],
+            'procedimiento_id' => ['nullable', 'exists:servicios,id'],
+            'fecha_inicio'     => ['required', 'date_format:Y-m-d'],
+            'fecha_fin'        => ['nullable', 'date_format:Y-m-d', 'after_or_equal:fecha_inicio'],
+            'recurrente_anual' => ['nullable', 'boolean'],
+            'motivo'           => ['required', 'string', 'max:255'],
+        ]);
+
+        $user = $request->user();
+        $sucursal = ($user && $user->sucursal_id)
+            ? (Sucursal::find($user->sucursal_id) ?? Sucursal::porDefecto())
+            : Sucursal::porDefecto();
+
+        $esNacional = $request->boolean('alcance_nacional');
+        $recurrente = $request->boolean('recurrente_anual');
+
+        Bloqueo::create([
+            'sucursal_id'      => $esNacional ? null : $sucursal->id,
+            'procedimiento_id' => $validated['procedimiento_id'] ?: null,
+            'tipo'             => $validated['tipo'],
+            'fecha_inicio'     => $validated['fecha_inicio'],
+            'fecha_fin'        => $recurrente ? $validated['fecha_inicio'] : ($validated['fecha_fin'] ?: $validated['fecha_inicio']),
+            'recurrente_anual' => $recurrente,
+            'motivo'           => trim($validated['motivo']),
+            'usuario_id'       => $user?->id,
+            'activo'           => true,
+        ]);
+
+        DayPolicy::flushCache($esNacional ? null : $sucursal->id);
+
+        return redirect()
+            ->route('admin.calendario.view')
+            ->with('success', 'Registro de calendario / bloqueo guardado correctamente.');
+    }
+
+    public function destroyBloqueo(Bloqueo $bloqueo)
+    {
+        $sucursalId = $bloqueo->sucursal_id;
+        $bloqueo->delete();
+
+        DayPolicy::flushCache($sucursalId);
+
+        return redirect()
+            ->route('admin.calendario.view')
+            ->with('success', 'Registro eliminado del calendario.');
     }
 }

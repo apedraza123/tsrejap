@@ -13,6 +13,7 @@ use App\Support\CsvExporter;
 use Barryvdh\DomPDF\Facade\Pdf;
 use Illuminate\Support\Facades\Log;
 use App\Models\TipoPersona; // Aseguramos la importación dinámica
+use App\Models\Sucursal;
 
 class ReporteFichaController extends Controller
 {
@@ -150,11 +151,16 @@ class ReporteFichaController extends Controller
             ->with(['servicio', 'estado', 'persona.tipoDocumento', 'tipoPersona'])
             ->get();
 
+        $sucursal = (auth()->user()?->sucursal_id)
+            ? (Sucursal::find(auth()->user()->sucursal_id) ?? Sucursal::porDefecto())
+            : Sucursal::porDefecto();
+
         $pdf = Pdf::loadView('admin.fichas.pdf_reporte', [
-            'fichas' => $rowsModel,
+            'fichas'   => $rowsModel,
+            'sucursal' => $sucursal,
             'operador' => auth()->user()->name,
-            'fecha' => now()->format('d/m/Y'),
-            'titulo' => 'REPORTE DIARIO DE PRODUCTIVIDAD'
+            'fecha'    => now()->format('d/m/Y'),
+            'titulo'   => 'REPORTE DIARIO DE PRODUCTIVIDAD'
         ]);
 
         return $pdf->setPaper('letter', 'portrait')->download('productividad_operador.pdf');
@@ -234,12 +240,17 @@ class ReporteFichaController extends Controller
         $fichas = $this->aplicarFiltrosCompletos($request)->get();
         [$fechaDesde, $fechaHasta] = $this->obtenerRangoFechas($request);
 
+        $sucursal = (auth()->user()?->sucursal_id)
+            ? (Sucursal::find(auth()->user()->sucursal_id) ?? Sucursal::porDefecto())
+            : Sucursal::porDefecto();
+
         $pdf = Pdf::loadView('admin.fichas.pdf_reporte', [
-            'fichas' => $fichas,
+            'fichas'   => $fichas,
+            'sucursal' => $sucursal,
             'operador' => 'REPORTE GLOBAL - ADMINISTRACIÓN',
-            'fecha' => now()->format('d/m/Y'),
-            'rango' => ($fechaDesde ? 'Desde: '.date('d/m/Y', strtotime($fechaDesde)) : '') . ($fechaHasta ? ' Hasta: '.date('d/m/Y', strtotime($fechaHasta)) : ''),
-            'titulo' => 'REPORTE GENERAL DE GESTIÓN'
+            'fecha'    => now()->format('d/m/Y'),
+            'rango'    => ($fechaDesde ? 'Desde: '.date('d/m/Y', strtotime($fechaDesde)) : '') . ($fechaHasta ? ' Hasta: '.date('d/m/Y', strtotime($fechaHasta)) : ''),
+            'titulo'   => 'REPORTE GENERAL DE GESTIÓN'
         ]);
 
         return $pdf->setPaper('letter', 'landscape')->download('reporte_admin.pdf');

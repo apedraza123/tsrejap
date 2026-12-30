@@ -1,0 +1,293 @@
+/* ==========================================================================
+   Estilos Institucionales DomPDF para Reportes de Gestión y Productividad
+   Consejo de la Magistratura — Sin estilos inline en Blade
+   ========================================================================== */
+
+@page {
+    margin: 0.9cm 1cm;
+}
+
+body {
+    font-family: 'Helvetica', 'Arial', sans-serif;
+    font-size: 9.5px;
+    color: #1E293B;
+    background-color: #FFFFFF;
+    margin: 0;
+    padding: 0;
+}
+
+.header-box {
+    width: 100%;
+    background-color: #0F1412;
+    color: #FFFFFF;
+    border-collapse: collapse;
+}
+
+.header-logo-cell {
+    width: 175px;
+    padding: 10px 14px;
+    vertical-align: middle;
+}
+
+.header-logo {
+    width: 155px;
+    height: auto;
+    display: block;
+}
+
+.header-title-cell {
+    padding: 10px 14px;
+    vertical-align: middle;
+    text-align: right;
+}
+
+.inst-kicker {
+    font-size: 8px;
+    text-transform: uppercase;
+    letter-spacing: 1px;
+    color: #D4C19A;
+    font-weight: bold;
+}
+
+.inst-title {
+    font-size: 14px;
+    font-weight: bold;
+    color: #FFFFFF;
+    margin: 2px 0;
+}
+
+.inst-meta {
+    font-size: 8.5px;
+    color: #CBD5E1;
+}
+
+.inst-distrito {
+    color: #9BC8A5;
+    font-weight: bold;
+}
+
+.tricolor-table {
+    width: 100%;
+    border-collapse: collapse;
+    margin-bottom: 14px;
+}
+
+.tricolor-table td {
+    height: 3px;
+    padding: 0;
+    font-size: 1px;
+    line-height: 1px;
+}
+
+.tri-rojo {
+    width: 33.33%;
+    background-color: #D52B1E;
+}
+
+.tri-amarillo {
+    width: 33.34%;
+    background-color: #F9E300;
+}
+
+.tri-verde {
+    width: 33.33%;
+    background-color: #007934;
+}
+
+/* KPIs para Reporte Gerencial */
+.kpi-table {
+    width: 100%;
+    border-collapse: separate;
+    border-spacing: 8px 0;
+    margin: 0 -8px 16px -8px;
+}
+
+.kpi-box {
+    width: 25%;
+    background-color: #F7F9F8;
+    border: 1px solid #CBD5E1;
+    padding: 9px 8px;
+    text-align: center;
+    vertical-align: top;
+}
+
+.kpi-salvia {
+    border-top: 3px solid #458353;
+}
+
+.kpi-arena {
+    border-top: 3px solid #B3935B;
+}
+
+.kpi-dark {
+    border-top: 3px solid #0F1412;
+}
+
+.kpi-label {
+    display: block;
+    font-size: 8px;
+    text-transform: uppercase;
+    color: #475569;
+    font-weight: bold;
+    letter-spacing: 0.4px;
+}
+
+.kpi-num {
+    display: block;
+    font-size: 17px;
+    font-weight: bold;
+    color: #0F1412;
+    margin-top: 4px;
+}
+
+.kpi-num-salvia {
+    color: #376943;
+}
+
+.kpi-num-arena {
+    color: #7B5E39;
+}
+
+.kpi-sub {
+    font-size: 7.5px;
+    color: #64748B;
+    margin-top: 2px;
+}
+
+.section-title {
+    font-size: 10.5px;
+    font-weight: bold;
+    text-transform: uppercase;
+    color: #26452E;
+    border-left: 3px solid #458353;
+    padding-left: 7px;
+    margin: 14px 0 6px 0;
+}
+
+/* Tablas de datos */
+.data-table {
+    width: 100%;
+    border-collapse: collapse;
+    margin-bottom: 12px;
+}
+
+.data-table thead th {
+    background-color: #26452E;
+    color: #FFFFFF;
+    padding: 7px 5px;
+    font-size: 8.5px;
+    font-weight: bold;
+    text-transform: uppercase;
+    border: 1px solid #26452E;
+    text-align: center;
+}
+
+.data-table thead th.th-left {
+    text-align: left;
+}
+
+.data-table tbody td {
+    padding: 6px 5px;
+    border: 1px solid #E2E8F0;
+    vertical-align: middle;
+    word-wrap: break-word;
+}
+
+.row-even {
+    background-color: #FFFFFF;
+}
+
+.row-odd {
+    background-color: #F7F9F8;
+}
+
+.td-center {
+    text-align: center;
+}
+
+.td-left {
+    text-align: left;
+}
+
+.td-bold {
+    font-weight: bold;
+    color: #0F1412;
+}
+
+.td-total {
+    background-color: #F2F7F3;
+    font-weight: bold;
+    color: #26452E;
+}
+
+.td-atendido {
+    color: #2E5437;
+    font-weight: bold;
+}
+
+.td-revision {
+    color: #7B5E39;
+    font-weight: bold;
+}
+
+.td-cancelado {
+    color: #991B1B;
+    font-weight: bold;
+}
+
+.td-email {
+    font-size: 8px;
+    color: #475569;
+}
+
+.ficha-num {
+    font-size: 10px;
+    font-weight: bold;
+    color: #0F1412;
+}
+
+.badge {
+    display: inline-block;
+    padding: 2px 6px;
+    border-radius: 8px;
+    font-size: 7.5px;
+    font-weight: bold;
+    text-transform: uppercase;
+}
+
+.bg-atendido {
+    background-color: #E1EFE4;
+    color: #26452E;
+}
+
+.bg-pendiente {
+    background-color: #FAF8F3;
+    color: #7B5E39;
+}
+
+.bg-cancelado {
+    background-color: #FEE2E2;
+    color: #991B1B;
+}
+
+/* Anchuras de columnas del reporte detallado */
+.col-w-fecha { width: 8%; }
+.col-w-ficha { width: 8%; }
+.col-w-servicio { width: 15%; }
+.col-w-estado { width: 10%; }
+.col-w-doc { width: 13%; }
+.col-w-nombre { width: 22%; }
+.col-w-correo { width: 16%; }
+.col-w-hora { width: 8%; }
+
+.footer {
+    position: fixed;
+    bottom: -6px;
+    left: 0;
+    right: 0;
+    text-align: center;
+    font-size: 8px;
+    color: #64748B;
+    border-top: 1px solid #CBD5E1;
+    padding-top: 4px;
+}

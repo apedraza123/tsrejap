@@ -1,60 +1,117 @@
 @extends('layouts.admin')
-@section('title', 'Servicios')
+
+@section('title', 'Servicios y Procedimientos')
 
 @section('content')
-<div class="adm-container">
-  <h1 class="h1">Servicios</h1>
+<div class="space-y-5">
+    @if(session('success'))
+        <div class="rounded-xl bg-salvia-50 border border-salvia-300 p-4 text-sm text-salvia-900 font-medium">
+            {{ session('success') }}
+        </div>
+    @endif
 
-  @if(session('success'))
-    <div class="card" style="border-left:4px solid #10b981; margin-bottom:14px;">{{ session('success') }}</div>
-  @endif
+    <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+        <div>
+            <h2 class="text-lg font-bold text-slate-900">Catálogo de Servicios y Trámites</h2>
+            <p class="text-xs text-slate-500">Parametrización de tiempos por ficha, entrega, código externo y requisitos asociados.</p>
+        </div>
+        <a
+            href="{{ route('admin.servicios.create') }}"
+            class="inline-flex items-center justify-center px-4 py-2.5 rounded-lg bg-salvia-600 hover:bg-salvia-700 text-white text-xs font-bold uppercase tracking-wider shadow-sm transition"
+        >
+            + Nuevo Servicio
+        </a>
+    </div>
 
-  <div style="margin-bottom:14px; display:flex; gap:10px; flex-wrap:wrap;">
-    <a href="{{ route('admin.servicios.create') }}" class="btn-logout" style="background:#2563eb">+ Crear servicio</a>
-  </div>
+    <div class="bg-white border border-slate-200 rounded-xl shadow-sm overflow-hidden">
+        <div class="overflow-x-auto">
+            <table class="adm-table">
+                <thead>
+                    <tr>
+                        <th>Código</th>
+                        <th>Nombre del Servicio</th>
+                        <th>Estado</th>
+                        <th>Parámetros</th>
+                        <th>Código Externo</th>
+                        <th>Requisitos</th>
+                        <th>Acciones</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @forelse($servicios as $servicio)
+                        <tr>
+                            <td class="whitespace-nowrap font-mono text-xs font-bold text-slate-700">
+                                {{ $servicio->codigo }}
+                            </td>
+                            <td>
+                                <div class="font-semibold text-slate-900">{{ $servicio->nombre }}</div>
+                                <div class="text-xs text-slate-500 max-w-xs truncate" title="{{ $servicio->descripcion }}">
+                                    {{ $servicio->descripcion }}
+                                </div>
+                            </td>
+                            <td>
+                                @if($servicio->activo)
+                                    <span class="badge-estado atendido">Activo</span>
+                                @else
+                                    <span class="badge-estado cancelado">Inactivo</span>
+                                @endif
+                            </td>
+                            <td class="whitespace-nowrap text-xs text-slate-600">
+                                <div><strong>{{ $servicio->minutos_por_ficha ?? 2 }} min</strong> / ficha</div>
+                                <div>Entrega: <strong>{{ $servicio->dias_entrega ?? 3 }} días</strong></div>
+                            </td>
+                            <td class="whitespace-nowrap text-xs">
+                                @if($servicio->requiere_codigo_externo)
+                                    <span class="px-2 py-0.5 rounded bg-arena-100 text-arena-700 font-semibold">
+                                        Sí ({{ $servicio->vigencia_codigo_horas ?? 120 }}h)
+                                    </span>
+                                @else
+                                    <span class="text-slate-400">No requiere</span>
+                                @endif
+                            </td>
+                            <td class="text-xs text-slate-600">
+                                <span class="font-semibold text-slate-800">{{ $servicio->requisitos->count() }}</span> requisito(s)
+                            </td>
+                            <td class="whitespace-nowrap">
+                                <div class="flex items-center gap-2">
+                                    <a
+                                        href="{{ route('admin.servicios.edit', $servicio) }}"
+                                        class="px-3 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-800 text-xs font-semibold transition"
+                                    >
+                                        Editar
+                                    </a>
 
-  <div class="card" style="overflow-x:auto">
-    <table class="tabla-datos">
-      <thead>
-        <tr>
-          <th style="white-space:nowrap">ID</th>
-          <th>Nombre del Servicio</th>
-          <th>Requisitos</th>
-          <th style="white-space:nowrap">Creado</th>
-          <th style="width:1%">Acciones</th>
-        </tr>
-      </thead>
-      <tbody>
-        @forelse($servicios as $servicio)
-          <tr>
-            <td>{{ $servicio->id }}</td>
-            <td>{{ $servicio->nombre }}</td>
-            <td>
-              @foreach($servicio->requisitos as $requisito)
-                <span>{{ $requisito->nombre }}</span><br>
-              @endforeach
-            </td>
-            <td>{{ optional($servicio->created_at)->format('Y-m-d H:i') }}</td>
-            <td style="white-space:nowrap; display:flex; gap:8px;">
-              <a href="{{ route('admin.servicios.edit', $servicio) }}" class="btn-logout" style="background:#111">Editar</a>
+                                    <form
+                                        method="POST"
+                                        action="{{ route('admin.servicios.destroy', $servicio) }}"
+                                        data-confirm="¿Desea eliminar o desactivar este servicio?"
+                                    >
+                                        @csrf
+                                        @method('DELETE')
+                                        <button
+                                            type="submit"
+                                            class="px-3 py-1.5 rounded-lg bg-red-50 hover:bg-red-600 text-red-700 hover:text-white border border-red-200 text-xs font-semibold transition"
+                                        >
+                                            Eliminar
+                                        </button>
+                                    </form>
+                                </div>
+                            </td>
+                        </tr>
+                    @empty
+                        <tr>
+                            <td colspan="7" class="text-center py-10 text-sm text-slate-500">
+                                No hay servicios registrados.
+                            </td>
+                        </tr>
+                    @endforelse
+                </tbody>
+            </table>
+        </div>
 
-              {{-- (Opcional) Eliminar --}}
-              <form method="POST" action="{{ route('admin.servicios.destroy', $servicio) }}"
-                    onsubmit="return confirm('¿Eliminar servicio?');">
-                @csrf @method('DELETE')
-                <button class="btn-logout" style="background:#b91c1c">Eliminar</button>
-              </form>
-            </td>
-          </tr>
-        @empty
-          <tr><td colspan="5">No hay servicios disponibles.</td></tr>
-        @endforelse
-      </tbody>
-    </table>
-  </div>
-
-  <div style="margin-top:10px">
-    {{ $servicios->links() }}
-  </div>
+        <div class="px-4 py-3 border-t border-slate-100 bg-slate-50/50">
+            {{ $servicios->links() }}
+        </div>
+    </div>
 </div>
 @endsection

@@ -1,123 +1,123 @@
 <!DOCTYPE html>
-<html>
+<html lang="es">
 <head>
-    <title>Reporte de Gestión</title>
-    <style>
-        body { font-family: sans-serif; color: #333; font-size: 11px; }
-        .header { text-align: center; margin-bottom: 20px; border-bottom: 3px solid #004a99; padding-bottom: 10px; }
-        
-        /* Simulación de Grid con Tablas para los KPIs */
-        .kpi-table { width: 100%; border-spacing: 10px; margin-bottom: 20px; }
-        .kpi-box { 
-            text-align: center; padding: 10px; 
-            border: 1px solid #e2e8f0; background: #fff; 
-            width: 25%;
-        }
-        .kpi-num { font-size: 20px; font-weight: bold; display: block; margin-top: 5px; }
-        .kpi-label { font-size: 9px; text-transform: uppercase; color: #555; font-weight: bold;}
-
-        /* Bordes de colores */
-        .b-total { border-top: 4px solid #64748b; }
-        .b-atend { border-top: 4px solid #16a34a; }
-        .b-rev   { border-top: 4px solid #0ea5e9; }
-        .b-efi   { border-top: 4px solid #f59e0b; }
-
-        /* Tablas de Datos */
-        .section-title { 
-            font-size: 12px; font-weight: bold; margin-top: 25px; margin-bottom: 5px; 
-            color: #004a99; border-left: 4px solid #004a99; padding-left: 5px; 
-        }
-        table { width: 100%; border-collapse: collapse; margin-bottom: 10px; }
-        th { background: #f1f5f9; padding: 8px; text-align: center; border-bottom: 2px solid #ccc; font-size: 10px; text-transform: uppercase;}
-        td { border-bottom: 1px solid #eee; padding: 6px; text-align: center; }
-        
-        .footer { position: fixed; bottom: 0; left: 0; right: 0; text-align: center; font-size: 9px; color: #999; border-top: 1px solid #eee; padding-top: 5px;}
-    </style>
+    <meta charset="utf-8">
+    <title>Reporte Gerencial — Consejo de la Magistratura</title>
+    <link rel="stylesheet" href="{{ resource_path('css/pdf_reportes.css') }}">
 </head>
 <body>
-    <div class="header">
-        <h2 style="margin:0; color:#004a99;">CONSEJO DE LA MAGISTRATURA</h2>
-        <h4 style="margin:5px 0; color:#666;">REPORTE DE GESTIÓN ({{ $operador }})</h4>
-        <div style="font-size: 9px;">Periodo: {{ $rango }} | Emisión: {{ $fecha_emision }}</div>
-    </div>
+@php
+    $logoPath = public_path('images/logo-consejo-magistratura.jpg');
+    $distrito = isset($sucursal) && $sucursal?->departamento ? $sucursal->departamento : 'Cochabamba';
+@endphp
+
+    <table class="header-box">
+        <tr>
+            <td class="header-logo-cell">
+                @if(file_exists($logoPath))
+                    <img src="{{ $logoPath }}" alt="Consejo de la Magistratura" class="header-logo">
+                @endif
+            </td>
+            <td class="header-title-cell">
+                <div class="inst-kicker">Consejo de la Magistratura · Distrito: <span class="inst-distrito">{{ $distrito }}</span></div>
+                <div class="inst-title">REPORTE EJECUTIVO DE GESTIÓN</div>
+                <div class="inst-meta">
+                    Responsable: <strong>{{ $operador }}</strong> · Periodo: <strong>{{ $rango }}</strong> · Emisión: {{ $fecha_emision }}
+                </div>
+            </td>
+        </tr>
+    </table>
+    <table class="tricolor-table">
+        <tr>
+            <td class="tri-rojo">&nbsp;</td>
+            <td class="tri-amarillo">&nbsp;</td>
+            <td class="tri-verde">&nbsp;</td>
+        </tr>
+    </table>
 
     <table class="kpi-table">
         <tr>
-            <td class="kpi-box b-total">
-                <span class="kpi-label">Mis Fichas / Global</span>
-                <span class="kpi-num" style="color:#1e293b">
-                    {{ $totalRegistradas }} <span style="font-size: 12px; color: #64748b;">/ {{ $globalRegistradas }}</span>
-                </span>
-                <div style="font-size: 8px; color: #64748b; margin-top: 2px;">
-                    Partic: {{ $globalRegistradas > 0 ? round(($totalRegistradas / $globalRegistradas)*100) : 0 }}%
+            <td class="kpi-box kpi-dark">
+                <span class="kpi-label">Gestionadas / Global</span>
+                <span class="kpi-num">{{ $totalRegistradas }} / {{ $globalRegistradas }}</span>
+                <div class="kpi-sub">
+                    Participación: {{ $globalRegistradas > 0 ? round(($totalRegistradas / $globalRegistradas) * 100) : 0 }}%
                 </div>
             </td>
-            
-            <td class="kpi-box b-atend">
+            <td class="kpi-box kpi-salvia">
                 <span class="kpi-label">Atendidas</span>
-                <span class="kpi-num" style="color:#16a34a">{{ $totalAtendidas }}</span>
+                <span class="kpi-num kpi-num-salvia">{{ $totalAtendidas }}</span>
+                <div class="kpi-sub">Trámites concluidos</div>
             </td>
-            <td class="kpi-box b-rev">
+            <td class="kpi-box kpi-arena">
                 <span class="kpi-label">En Revisión</span>
-                <span class="kpi-num" style="color:#0ea5e9">{{ $totalRevision }}</span>
+                <span class="kpi-num kpi-num-arena">{{ $totalRevision }}</span>
+                <div class="kpi-sub">En ventanilla</div>
             </td>
-            <td class="kpi-box b-efi">
+            <td class="kpi-box kpi-salvia">
                 <span class="kpi-label">Eficiencia</span>
-                <span class="kpi-num" style="color:#b45309">{{ $eficiencia }}%</span>
+                <span class="kpi-num kpi-num-salvia">{{ $eficiencia }}%</span>
+                <div class="kpi-sub">Tasa de resolución</div>
             </td>
         </tr>
     </table>
 
-    <div class="section-title">DETALLE POR PERIODO</div>
-    <table>
+    <div class="section-title">Detalle Consolidado por Fecha</div>
+    <table class="data-table">
         <thead>
             <tr>
-                <th style="text-align: left;">Fecha</th>
+                <th class="th-left">Fecha</th>
                 <th>Pendientes</th>
-                <th style="color:#0ea5e9;">Revisión</th>
-                <th style="color:#16a34a;">Atendidas</th>
-                <th style="color:#dc2626;">Canceladas</th>
+                <th>En Revisión</th>
+                <th>Atendidas</th>
+                <th>Canceladas</th>
                 <th>Total</th>
             </tr>
         </thead>
         <tbody>
             @forelse($tablaResumen as $fecha => $d)
-            <tr>
-                <td style="text-align: left; font-weight:bold;">{{ \Carbon\Carbon::parse($fecha)->format('d/m/Y') }}</td>
-                <td>{{ $d['pendientes'] }}</td>
-                <td style="color:#0369a1; font-weight:bold;">{{ $d['revision'] }}</td>
-                <td style="color:#15803d; font-weight:bold;">{{ $d['atendidas'] }}</td>
-                <td style="color:#b91c1c; font-weight:bold;">{{ $d['canceladas'] }}</td>
-                <td style="background:#f8fafc; font-weight:bold;">{{ $d['total'] }}</td>
-            </tr>
+                <tr class="{{ $loop->even ? 'row-odd' : 'row-even' }}">
+                    <td class="td-left td-bold">{{ \Carbon\Carbon::parse($fecha)->format('d/m/Y') }}</td>
+                    <td class="td-center">{{ $d['pendientes'] }}</td>
+                    <td class="td-center td-revision">{{ $d['revision'] }}</td>
+                    <td class="td-center td-atendido">{{ $d['atendidas'] }}</td>
+                    <td class="td-center td-cancelado">{{ $d['canceladas'] }}</td>
+                    <td class="td-center td-total">{{ $d['total'] }}</td>
+                </tr>
             @empty
-            <tr><td colspan="6">Sin registros en este periodo.</td></tr>
+                <tr>
+                    <td colspan="6" class="td-center">Sin registros en este periodo.</td>
+                </tr>
             @endforelse
         </tbody>
     </table>
 
-    <div class="section-title">DISTRIBUCIÓN POR TIPO DE ATENCIÓN</div>
-    <table>
+    <div class="section-title">Distribución por Categoría de Atención</div>
+    <table class="data-table">
         <thead>
             <tr>
-                <th style="text-align: left; background:#475569; color:white;">Categoría</th>
-                <th style="background:#475569; color:white;">Cantidad</th>
-                <th style="background:#475569; color:white;">%</th>
+                <th class="th-left">Categoría</th>
+                <th>Cantidad</th>
+                <th>Porcentaje</th>
             </tr>
         </thead>
         <tbody>
-            @foreach($distribucion as $nombre => $cant)
-            <tr>
-                <td style="text-align: left;">{{ $nombre }}</td>
-                <td>{{ $cant }}</td>
-                <td>{{ $totalRegistradas > 0 ? number_format(($cant/$totalRegistradas)*100, 1) : 0 }}%</td>
-            </tr>
-            @endforeach
+            @forelse($distribucion as $nombre => $cant)
+                <tr class="{{ $loop->even ? 'row-odd' : 'row-even' }}">
+                    <td class="td-left">{{ $nombre ?: 'General' }}</td>
+                    <td class="td-center td-bold">{{ $cant }}</td>
+                    <td class="td-center">{{ $totalRegistradas > 0 ? number_format(($cant / $totalRegistradas) * 100, 1) : 0 }}%</td>
+                </tr>
+            @empty
+                <tr>
+                    <td colspan="3" class="td-center">Sin datos de distribución.</td>
+                </tr>
+            @endforelse
         </tbody>
     </table>
 
     <div class="footer">
-        Documento generado por el Sistema de Fichas. Página 1
+        Consejo de la Magistratura — Distrito {{ $distrito }} · Reporte Oficial del Sistema de Fichas · {{ $fecha_emision }}
     </div>
 </body>
 </html>

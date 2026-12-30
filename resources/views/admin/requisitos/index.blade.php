@@ -1,73 +1,110 @@
 @extends('layouts.admin')
-@section('title', 'Requisitos')
+
+@section('title', 'Requisitos Documentales')
 
 @section('content')
-<div class="adm-container">
-    <h1 class="h1">Requisitos</h1>
-
+<div class="space-y-5">
     @if(session('success'))
-        <div class="card" style="border-left:4px solid #10b981; margin-bottom:14px;">
+        <div class="rounded-xl bg-salvia-50 border border-salvia-300 p-4 text-sm text-salvia-900 font-medium">
             {{ session('success') }}
         </div>
     @endif
 
-    <div style="margin-bottom:14px; display:flex; gap:10px; flex-wrap:wrap;">
-        <a href="{{ route('admin.requisitos.create') }}" class="btn-logout" style="background:#2563eb">+ Crear requisito</a>
+    <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+        <div>
+            <h2 class="text-lg font-bold text-slate-900">Catálogo de Requisitos</h2>
+            <p class="text-xs text-slate-500">Requisitos informados al ciudadano durante la solicitud de ficha.</p>
+        </div>
+        <a
+            href="{{ route('admin.requisitos.create') }}"
+            class="inline-flex items-center justify-center px-4 py-2.5 rounded-lg bg-salvia-600 hover:bg-salvia-700 text-white text-xs font-bold uppercase tracking-wider shadow-sm transition"
+        >
+            + Nuevo Requisito
+        </a>
     </div>
 
-    <div class="card" style="overflow-x:auto">
-        <table class="tabla-datos">
-            <thead>
-                <tr>
-                    <th style="white-space:nowrap">ID</th>
-                    <th>Nombre</th>
-                    <th>Servicio</th>
-                    <th>Activo</th>
-                    <th style="white-space:nowrap">Creado</th>
-                    <th>Acciones</th>
-                </tr>
-            </thead>
-            <tbody>
-                @forelse($requisitos as $requisito)
+    <div class="bg-white border border-slate-200 rounded-xl shadow-sm overflow-hidden">
+        <div class="overflow-x-auto">
+            <table class="adm-table">
+                <thead>
                     <tr>
-                        <td>{{ $requisito->id }}</td>
-                        <td>{{ $requisito->nombre }}</td>
-                        <td>{{ $requisito->servicio?->nombre ?? 'Sin servicio' }}</td>
-                        <td>{{ $requisito->activo ? 'Sí' : 'No' }}</td>
-                        <td>{{ optional($requisito->created_at)->format('Y-m-d H:i') }}</td>
-                        <td style="white-space:nowrap; display:flex; gap:8px;">
-                            <a href="{{ route('admin.requisitos.edit', $requisito) }}" class="btn-logout" style="background:#111">Editar</a>
-
-                            {{-- Eliminar --}}
-                            <form method="POST" action="{{ route('admin.requisitos.destroy', $requisito) }}"
-                                  onsubmit="return confirm('¿Eliminar requisito?');">
-                                @csrf @method('DELETE')
-                                <button class="btn-logout" style="background:#b91c1c">Eliminar</button>
-                            </form>
-
-                            {{-- Activar/Desactivar --}}
-                            @if($requisito->activo)
-                                <form method="POST" action="{{ route('admin.requisitos.deactivate', $requisito) }}">
-                                    @csrf
-                                    <button class="btn-logout" style="background:#f59e0b">Desactivar</button>
-                                </form>
-                            @else
-                                <form method="POST" action="{{ route('admin.requisitos.activate', $requisito) }}">
-                                    @csrf
-                                    <button class="btn-logout" style="background:#10b981">Activar</button>
-                                </form>
-                            @endif
-                        </td>
+                        <th>ID</th>
+                        <th>Descripción del Requisito</th>
+                        <th>Servicio Principal</th>
+                        <th>Estado</th>
+                        <th>Creado</th>
+                        <th>Acciones</th>
                     </tr>
-                @empty
-                    <tr><td colspan="6">No hay requisitos disponibles.</td></tr>
-                @endforelse
-            </tbody>
-        </table>
-    </div>
+                </thead>
+                <tbody>
+                    @forelse($requisitos as $requisito)
+                        <tr>
+                            <td class="whitespace-nowrap font-mono text-xs text-slate-500">#{{ $requisito->id }}</td>
+                            <td class="font-medium text-slate-900">{{ $requisito->nombre }}</td>
+                            <td class="text-xs text-slate-600">{{ $requisito->servicio?->nombre ?? 'Uso general' }}</td>
+                            <td>
+                                @if($requisito->activo)
+                                    <span class="badge-estado atendido">Activo</span>
+                                @else
+                                    <span class="badge-estado cancelado">Inactivo</span>
+                                @endif
+                            </td>
+                            <td class="whitespace-nowrap text-xs text-slate-500">
+                                {{ optional($requisito->created_at)->format('d/m/Y H:i') }}
+                            </td>
+                            <td class="whitespace-nowrap">
+                                <div class="flex items-center gap-1.5">
+                                    <a
+                                        href="{{ route('admin.requisitos.edit', $requisito) }}"
+                                        class="px-2.5 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-800 text-xs font-semibold transition"
+                                    >
+                                        Editar
+                                    </a>
 
-    <div style="margin-top:10px">
-        {{ $requisitos->links() }}
+                                    @if($requisito->activo)
+                                        <form method="POST" action="{{ route('admin.requisitos.deactivate', $requisito) }}">
+                                            @csrf
+                                            <button type="submit" class="px-2.5 py-1.5 rounded-lg bg-arena-100 hover:bg-arena-200 text-arena-700 text-xs font-semibold transition">
+                                                Desactivar
+                                            </button>
+                                        </form>
+                                    @else
+                                        <form method="POST" action="{{ route('admin.requisitos.activate', $requisito) }}">
+                                            @csrf
+                                            <button type="submit" class="px-2.5 py-1.5 rounded-lg bg-salvia-50 hover:bg-salvia-100 text-salvia-700 text-xs font-semibold transition">
+                                                Activar
+                                            </button>
+                                        </form>
+                                    @endif
+
+                                    <form
+                                        method="POST"
+                                        action="{{ route('admin.requisitos.destroy', $requisito) }}"
+                                        data-confirm="¿Confirma eliminar este requisito?"
+                                    >
+                                        @csrf
+                                        @method('DELETE')
+                                        <button type="submit" class="px-2.5 py-1.5 rounded-lg bg-red-50 hover:bg-red-600 text-red-700 hover:text-white border border-red-200 text-xs font-semibold transition">
+                                            Eliminar
+                                        </button>
+                                    </form>
+                                </div>
+                            </td>
+                        </tr>
+                    @empty
+                        <tr>
+                            <td colspan="6" class="text-center py-10 text-sm text-slate-500">
+                                No hay requisitos registrados.
+                            </td>
+                        </tr>
+                    @endforelse
+                </tbody>
+            </table>
+        </div>
+
+        <div class="px-4 py-3 border-t border-slate-100 bg-slate-50/50">
+            {{ $requisitos->links() }}
+        </div>
     </div>
 </div>
 @endsection

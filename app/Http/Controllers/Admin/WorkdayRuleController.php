@@ -1,135 +1,255 @@
 <?php
 
+declare(strict_types=1);
+
 namespace App\Http\Controllers\Admin;
 
 use App\Http\Controllers\Controller;
-use App\Models\WorkdayRule;
+use App\Models\Bloqueo;
+use App\Models\Capacidad;
 use App\Models\Configuracion;
+use App\Models\Sucursal;
+use App\Models\WorkdayRule;
+use App\Services\DayPolicy;
 use Illuminate\Http\Request;
-use Illuminate\Validation\Rule;
+use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Validator;
+use Illuminate\Validation\Rule;
 
 class WorkdayRuleController extends Controller
 {
     public function index(Request $request)
     {
+        $sucursal = $this->resolverSucursal();
+
         $q = WorkdayRule::query()
-            ->when($request->filled('desde'), fn($qb) => $qb->whereDate('fecha','>=',$request->desde))
-            ->when($request->filled('hasta'), fn($qb) => $qb->whereDate('fecha','<=',$request->hasta))
-            ->orderBy('fecha','desc');
+            ->when($request->filled('desde'), fn ($qb) => $qb->whereDate('fecha', '>=', $request->desde))
+            ->when($request->filled('hasta'), fn ($qb) => $qb->whereDate('fecha', '<=', $request->hasta))
+            ->orderBy('fecha', 'desc');
 
-        $rules = $q->paginate(20)->withQueryString();
-
+        $rules  = $q->paginate(20)->withQueryString();
         $config = Configuracion::firstOrFail();
 
+        $capacidadesSemanales = Capacidad::query()
+            ->where('sucursal_id', $sucursal->id)
+            ->whereNull('procedimiento_id')
+            ->whereNull('fecha_especifica')
+            ->orderByRaw('CASE WHEN dia_semana = 0 THEN 7 ELSE dia_semana END ASC')
+            ->get();
+
         $defaults = [
-            'hora_apertura_reserva' => $config->hora_apertura_reserva,
+            'hora_apertura_reserva' => $sucursal->hora_apertura_reserva ?: $config->hora_apertura_reserva,
             'hora_inicio'           => $config->hora_inicio_global,
             'corte_hora'            => $config->hora_corte_global,
-            'hora_cierre_reserva'   => $config->hora_cierre_reserva,
+            'hora_cierre_reserva'   => $sucursal->hora_cierre_reserva ?: $config->hora_cierre_reserva,
             'capacidad'             => $config->capacidad_global,
         ];
 
-       return view('admin.workdays.index', compact('rules','defaults'));
-       
+        return view('admin.workdays.index', compact('rules', 'defaults', 'sucursal', 'capacidadesSemanales'));
+    }
+
+    public function updateCapacidadSemanal(Request $request, Capacidad $capacidad)
+    {
+        $validated = $request->validate([
+            'hora_inicio' => ['required', 'date_format:H:i'],
+            'hora_fin'    => ['required', 'date_format:H:i', 'after:hora_inicio'],
+            'cupo_maximo' => ['required', 'integer', 'min:0', 'max:2000'],
+            'activo'      => ['nullable', 'boolean'],
+        ]);
+
+        $activo = $request->boolean('activo');
+
+        $capacidad->update([
+            'hora_inicio' => $this->normalizarHora($validated['hora_inicio']),
+            'hora_fin'    => $this->normalizarHora($validated['hora_fin']),
+            'cupo_maximo' => $activo ? max(1, (int) $validated['cupo_maximo']) : 0,
+            'activo'      => $activo,
+        ]);
+
+        DayPolicy::flushCache($capacidad->sucursal_id);
+
+        return back()->with('success', 'Capacidad semanal actualizada correctamente.');
     }
 
     public function create()
     {
-        $config = Configuracion::firstOrFail();
+        $sucursal = $this->resolverSucursal();
+        $config   = Configuracion::firstOrFail();
 
         $defaults = [
             'fecha'                 => now()->toDateString(),
             'abierto'               => true,
-            'hora_apertura_reserva' => $config->hora_apertura_reserva,
+            'hora_apertura_reserva' => $sucursal->hora_apertura_reserva ?: $config->hora_apertura_reserva,
             'hora_inicio'           => $config->hora_inicio_global,
             'corte_hora'            => $config->hora_corte_global,
-            'hora_cierre_reserva'   => $config->hora_cierre_reserva,
+            'hora_cierre_reserva'   => $sucursal->hora_cierre_reserva ?: $config->hora_cierre_reserva,
             'capacidad'             => $config->capacidad_global,
             'motivo'                => null,
         ];
-        
-        return view('admin.workdays.create', compact('defaults'));
+
+        return view('admin.workdays.create', compact('defaults', 'sucursal'));
     }
 
     public function store(Request $request)
     {
-        $data = $this->validarRegla($request);
+        $sucursal = $this->resolverSucursal();
+        $data     = $this->validarRegla($request);
 
-        $data['abierto'] = (bool)($data['abierto'] ?? false);
-        
-        // Normalización de los 4 campos de hora para la BD
+        $data['abierto']               = (bool) ($data['abierto'] ?? false);
         $data['hora_apertura_reserva'] = $this->normalizarHora($data['hora_apertura_reserva'] ?? null);
         $data['hora_inicio']           = $this->normalizarHora($data['hora_inicio'] ?? null);
         $data['corte_hora']            = $this->normalizarHora($data['corte_hora'] ?? null);
         $data['hora_cierre_reserva']   = $this->normalizarHora($data['hora_cierre_reserva'] ?? null);
 
-        WorkdayRule::create($data);
+        DB::transaction(function () use ($data, $sucursal): void {
+            $rule = WorkdayRule::create($data);
+            $this->sincronizarCapacidadPorFecha($rule, $sucursal);
+        });
 
-        return redirect()->route('admin.workday_rules.index')->with('success','Regla creada.');
+        DayPolicy::flushCache($sucursal->id, $data['fecha']);
+
+        return redirect()->route('admin.workday_rules.index')->with('success', 'Regla y capacidad específica creadas correctamente.');
     }
 
     public function edit(WorkdayRule $workdayRule)
     {
-        $config = Configuracion::firstOrFail();
+        $sucursal = $this->resolverSucursal();
+        $config   = Configuracion::firstOrFail();
 
         $defaults = [
-            'hora_apertura_reserva' => $config->hora_apertura_reserva,
+            'hora_apertura_reserva' => $sucursal->hora_apertura_reserva ?: $config->hora_apertura_reserva,
             'hora_inicio'           => $config->hora_inicio_global,
             'corte_hora'            => $config->hora_corte_global,
-            'hora_cierre_reserva'   => $config->hora_cierre_reserva,
+            'hora_cierre_reserva'   => $sucursal->hora_cierre_reserva ?: $config->hora_cierre_reserva,
             'capacidad'             => $config->capacidad_global,
         ];
 
-        return view('admin.workdays.edit', compact('workdayRule', 'defaults'));
+        return view('admin.workdays.edit', compact('workdayRule', 'defaults', 'sucursal'));
     }
 
     public function update(Request $request, WorkdayRule $workdayRule)
     {
-        $data = $this->validarRegla($request, $workdayRule);
+        $sucursal = $this->resolverSucursal();
+        $data     = $this->validarRegla($request, $workdayRule);
 
-        $data['abierto'] = (bool)($data['abierto'] ?? false);
-        
-        // Normalización de los 4 campos de hora para la BD
+        $data['abierto']               = (bool) ($data['abierto'] ?? false);
         $data['hora_apertura_reserva'] = $this->normalizarHora($data['hora_apertura_reserva'] ?? null);
         $data['hora_inicio']           = $this->normalizarHora($data['hora_inicio'] ?? null);
         $data['corte_hora']            = $this->normalizarHora($data['corte_hora'] ?? null);
         $data['hora_cierre_reserva']   = $this->normalizarHora($data['hora_cierre_reserva'] ?? null);
 
-        $workdayRule->update($data);
+        DB::transaction(function () use ($workdayRule, $data, $sucursal): void {
+            $workdayRule->update($data);
+            $this->sincronizarCapacidadPorFecha($workdayRule, $sucursal);
+        });
 
-        return redirect()->route('admin.workday_rules.index')->with('success','Regla actualizada.');
+        DayPolicy::flushCache($sucursal->id, $workdayRule->fecha->format('Y-m-d'));
+
+        return redirect()->route('admin.workday_rules.index')->with('success', 'Regla y capacidad específica actualizadas.');
     }
 
     public function destroy(WorkdayRule $workdayRule)
     {
-        $workdayRule->delete();
-        return back()->with('success','Regla eliminada.');
+        $sucursal = $this->resolverSucursal();
+        $fechaStr = $workdayRule->fecha->format('Y-m-d');
+
+        DB::transaction(function () use ($workdayRule, $sucursal, $fechaStr): void {
+            Capacidad::query()
+                ->where('sucursal_id', $sucursal->id)
+                ->whereNull('procedimiento_id')
+                ->whereDate('fecha_especifica', $fechaStr)
+                ->delete();
+
+            $workdayRule->delete();
+        });
+
+        DayPolicy::flushCache($sucursal->id, $fechaStr);
+
+        return back()->with('success', 'Regla eliminada.');
     }
-    
-    public function toggle(\App\Models\WorkdayRule $rule)
+
+    public function toggle(WorkdayRule $rule)
     {
-        $rule->abierto = !$rule->abierto;
-        $rule->save();
+        $sucursal      = $this->resolverSucursal();
+        $rule->abierto = ! $rule->abierto;
+
+        DB::transaction(function () use ($rule, $sucursal): void {
+            $rule->save();
+            $this->sincronizarCapacidadPorFecha($rule, $sucursal);
+        });
+
+        DayPolicy::flushCache($sucursal->id, $rule->fecha->format('Y-m-d'));
 
         if (request()->expectsJson()) {
             return response()->json([
-                'ok' => true,
+                'ok'      => true,
                 'abierto' => $rule->abierto,
-                'label' => $rule->abierto ? 'Abierto' : 'Cerrado',
+                'label'   => $rule->abierto ? 'Abierto' : 'Cerrado',
             ]);
         }
+
         return back()->with('success', 'Estado actualizado.');
     }
 
-    /**
-     * Método privado para extraer y reutilizar la lógica de validación
-     * tanto en la creación como en la actualización de las reglas.
-     */
+    private function sincronizarCapacidadPorFecha(WorkdayRule $rule, Sucursal $sucursal): void
+    {
+        $config   = Configuracion::first();
+        $fechaStr = $rule->fecha->format('Y-m-d');
+
+        $horaInicio = $rule->hora_inicio ?: ($config?->hora_inicio_global ?: '08:00:00');
+        $horaFin    = $rule->corte_hora ?: ($config?->hora_corte_global ?: '15:30:00');
+        $cupoMaximo = $rule->abierto
+            ? (int) ($rule->capacidad ?? ($config?->capacidad_global ?? 150))
+            : 0;
+
+        Capacidad::updateOrCreate(
+            [
+                'sucursal_id'      => $sucursal->id,
+                'procedimiento_id' => null,
+                'fecha_especifica' => $fechaStr,
+            ],
+            [
+                'dia_semana'  => null,
+                'hora_inicio' => $this->normalizarHora($horaInicio) ?? '08:00:00',
+                'hora_fin'    => $this->normalizarHora($horaFin) ?? '15:30:00',
+                'cupo_maximo' => $cupoMaximo,
+                'activo'      => (bool) $rule->abierto,
+            ]
+        );
+
+        if (! $rule->abierto) {
+            Bloqueo::updateOrCreate(
+                [
+                    'sucursal_id'      => $sucursal->id,
+                    'procedimiento_id' => null,
+                    'tipo'             => Bloqueo::TIPO_BLOQUEO,
+                    'fecha_inicio'     => $fechaStr,
+                    'fecha_fin'        => $fechaStr,
+                ],
+                [
+                    'recurrente_anual' => false,
+                    'motivo'           => $rule->motivo ?: 'Fecha cerrada por regla específica.',
+                    'usuario_id'       => Auth::id(),
+                    'activo'           => true,
+                ]
+            );
+        }
+    }
+
+    private function resolverSucursal(): Sucursal
+    {
+        $user = Auth::user();
+
+        return ($user && $user->sucursal_id)
+            ? (Sucursal::find($user->sucursal_id) ?? Sucursal::porDefecto())
+            : Sucursal::porDefecto();
+    }
+
     private function validarRegla(Request $request, ?WorkdayRule $workdayRule = null): array
     {
         $rules = [
-            'fecha'                 => [
+            'fecha' => [
                 'required',
                 'date',
                 $workdayRule
@@ -148,23 +268,20 @@ class WorkdayRuleController extends Controller
         $validator = Validator::make($request->all(), $rules);
 
         $validator->after(function ($validator) use ($request) {
-            
-            // 1. Validación para el horario de Atención
             $inicio = $request->input('hora_inicio');
             $corte  = $request->input('corte_hora');
 
-            if (!empty($inicio) && !empty($corte) && $corte <= $inicio) {
+            if (! empty($inicio) && ! empty($corte) && $corte <= $inicio) {
                 $validator->errors()->add(
                     'corte_hora',
                     'La hora de cierre debe ser mayor que la hora de inicio.'
                 );
             }
 
-            // 2. Validación para la ventana de Reserva
             $aperturaReserva = $request->input('hora_apertura_reserva');
             $cierreReserva   = $request->input('hora_cierre_reserva');
 
-            if (!empty($aperturaReserva) && !empty($cierreReserva) && $cierreReserva <= $aperturaReserva) {
+            if (! empty($aperturaReserva) && ! empty($cierreReserva) && $cierreReserva <= $aperturaReserva) {
                 $validator->errors()->add(
                     'hora_cierre_reserva',
                     'La hora de cierre de reserva debe ser mayor que la hora de apertura de reserva.'
@@ -175,13 +292,9 @@ class WorkdayRuleController extends Controller
         return $validator->validate();
     }
 
-    /**
-     * Método privado para normalizar la hora agregando los segundos
-     * requeridos por la base de datos si solo se envían HH:MM
-     */
     private function normalizarHora(?string $hora): ?string
     {
-        if (!empty($hora) && strlen($hora) === 5) {
+        if (! empty($hora) && strlen($hora) === 5) {
             return $hora . ':00';
         }
 

@@ -15,40 +15,45 @@
   $valueOne = trim($vCi . ($vExt ? " - $vExt" : ''));
 @endphp
 
-<div class="ci-live-wrapper js-ci-live"
-     data-param-ci="{{ $paramCi }}"
-     data-param-ext="{{ $paramExt }}"
-     data-one="{{ $oneField ? '1' : '0' }}"
-     data-suggest-url="{{ $suggestUrl }}">
-  @if($oneField)
-    <input id="{{ $ciId }}"
-           type="text"
-           class="filtro-input ci-live-ci ci-one"
-           placeholder="Ej: 8383001, HG3789..."
-           value="{{ $valueOne }}"
-           maxlength="20"
-           style="text-transform: uppercase;"
-           autocomplete="off">
-  @else
-    <input id="{{ $ciId }}"
-           type="text"
-           class="filtro-input ci-live-ci"
-           placeholder="{{ $placeholder }}"
-           value="{{ $vCi }}"
-           maxlength="20"
-           title="Ingrese número de documento (CI, Pasaporte, CE)"
-           style="text-transform: uppercase;"
-           autocomplete="off">
-    <input id="{{ $extId }}"
-           type="text"
-           class="filtro-input ci-live-ext"
-           placeholder="Ext. (Opc)"
-           value="{{ $vExt }}"
-           maxlength="5"
-           style="display: {{ $vCi ? 'block' : 'none' }}; width: 110px; text-transform: uppercase;"
-           title="Complemento (Ej: LP)"
-           autocomplete="off">
-  @endif
+<div
+    class="ci-live-wrapper js-ci-live"
+    data-param-ci="{{ $paramCi }}"
+    data-param-ext="{{ $paramExt }}"
+    data-one="{{ $oneField ? '1' : '0' }}"
+    data-suggest-url="{{ $suggestUrl }}"
+>
+    @if($oneField)
+        <input
+            id="{{ $ciId }}"
+            type="text"
+            class="w-full rounded-lg border-slate-300 text-sm focus:border-salvia-600 focus:ring-salvia-600 ci-live-ci ci-one"
+            placeholder="Buscar por documento (Ej: 8383001, 8383001 - 1B)..."
+            value="{{ $valueOne }}"
+            maxlength="20"
+            autocomplete="off"
+        >
+    @else
+        <input
+            id="{{ $ciId }}"
+            type="text"
+            class="flex-1 min-w-[170px] rounded-lg border-slate-300 text-sm focus:border-salvia-600 focus:ring-salvia-600 ci-live-ci"
+            placeholder="{{ $placeholder }}"
+            value="{{ $vCi }}"
+            maxlength="20"
+            title="Ingrese número de documento (CI, Pasaporte, CE)"
+            autocomplete="off"
+        >
+        <input
+            id="{{ $extId }}"
+            type="text"
+            class="w-28 rounded-lg border-slate-300 text-sm focus:border-salvia-600 focus:ring-salvia-600 ci-live-ext {{ $vCi ? '' : 'is-hidden' }}"
+            placeholder="Compl."
+            value="{{ $vExt }}"
+            maxlength="5"
+            title="Complemento opcional (Ej: 1B)"
+            autocomplete="off"
+        >
+    @endif
 
-  <ul class="ci-suggest-list" style="display:none;"></ul>
+    <ul class="ci-suggest-list" role="listbox" aria-label="Sugerencias de documento"></ul>
 </div>

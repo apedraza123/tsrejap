@@ -1,82 +1,120 @@
 @extends('layouts.admin')
-@section('title','Usuarios')
+
+@section('title', 'Usuarios y Roles')
 
 @section('content')
-<div class="adm-container">
-  <h1 class="h1">Usuarios</h1>
+<div class="space-y-5">
+    @if(session('success'))
+        <div class="rounded-xl bg-salvia-50 border border-salvia-300 p-4 text-sm text-salvia-900 font-medium">
+            {{ session('success') }}
+        </div>
+    @endif
 
-  @if(session('success'))
-    <div class="card" style="border-left:4px solid #10b981; margin-bottom:14px; padding: 10px;">{{ session('success') }}</div>
-  @endif
+    @if(session('error'))
+        <div class="rounded-xl bg-red-50 border border-red-200 p-4 text-sm text-red-800 font-medium">
+            {{ session('error') }}
+        </div>
+    @endif
 
-  @if(session('error'))
-    <div class="card" style="border-left:4px solid #ef4444; margin-bottom:14px; padding: 10px; color: #b91c1c;">{{ session('error') }}</div>
-  @endif
-
-  <div style="margin-bottom:14px; display:flex; gap:10px; flex-wrap:wrap;">
-    <a href="{{ route('admin.usuarios.create') }}" class="btn-logout" style="background:#2563eb; text-decoration: none;">+ Crear usuario</a>
-  </div>
-
-  <div class="card" style="overflow-x:auto">
-    <table class="tabla-datos">
-      <thead>
-        <tr>
-          <th style="white-space:nowrap">ID</th>
-          <th>Nombre</th>
-          <th>Email</th>
-          <th>Rol</th>
-          <th style="white-space:nowrap">Creado</th>
-          <th style="width:1%">Acciones</th>
-        </tr>
-      </thead>
-      <tbody>
-        @forelse($usuarios as $u)
-          <tr>
-            <td>{{ $u->id }}</td>
-            <td>{{ $u->name }}</td>
-            <td>{{ $u->email }}</td>
-            <td>{{ $u->getRoleNames()->implode(', ') ?: '—' }}</td>
-            <td>{{ optional($u->created_at)->format('Y-m-d H:i') }}</td>
-            
-            <td style="white-space:nowrap;">
-    <div style="display: flex; gap: 8px; align-items: center;">
-        
-        {{-- 1. Botón Editar (Siempre visible) --}}
-        <a href="{{ route('admin.usuarios.edit', $u->id) }}" class="btn-logout" style="background:#111; font-size: 12px; text-decoration: none;">Editar</a>
-
-        {{-- 2. Botón Activar/Desactivar (Solo si NO soy yo mismo) --}}
-        @if(auth()->id() !== $u->id)
-            <form action="{{ route('admin.usuarios.toggle-active', $u->id) }}" method="POST" style="margin:0;">
-                @csrf
-                <button type="submit" 
-                        style="background-color: {{ $u->active ? '#f39c12' : '#27ae60' }}; color: white; border: none; padding: 6px 10px; border-radius: 4px; cursor: pointer; font-size: 12px; font-weight: bold; min-width: 90px;">
-                    {{ $u->active ? 'Desactivar' : 'Activar' }}
-                </button>
-            </form>
-
-            {{-- 3. Botón Eliminar (Solo si NO soy yo mismo) --}}
-            <form method="POST" action="{{ route('admin.usuarios.destroy', $u->id) }}"
-                  onsubmit="return confirm('¿Seguro que deseas eliminar permanentemente?');" style="margin:0;">
-                @csrf @method('DELETE')
-                <button class="btn-logout" style="background:#b91c1c; font-size: 12px;">Eliminar</button>
-            </form>
-        @else
-            {{-- Etiqueta visual para tu propia cuenta --}}
-            <span style="font-size: 11px; color: #6b7280; font-style: italic;">(Cuenta actual)</span>
-        @endif
-
+    <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+        <div>
+            <h2 class="text-lg font-bold text-slate-900">Funcionarios Registrados</h2>
+            <p class="text-xs text-slate-500">Administración de cuentas, asignación de sucursal, roles y estado de acceso.</p>
+        </div>
+        <a
+            href="{{ route('admin.usuarios.create') }}"
+            class="inline-flex items-center justify-center px-4 py-2.5 rounded-lg bg-salvia-600 hover:bg-salvia-700 text-white text-xs font-bold uppercase tracking-wider shadow-sm transition"
+        >
+            + Nuevo Usuario
+        </a>
     </div>
-</td>
-          </tr>
-        @empty
-          <tr><td colspan="6">No hay usuarios.</td></tr>
-        @endforelse
-      </tbody>
-    </table>
-  </div>
 
-  <div style="margin-top:10px">
-    {{ $usuarios->links() }}
-  </div>
+    <div class="bg-white border border-slate-200 rounded-xl shadow-sm overflow-hidden">
+        <div class="overflow-x-auto">
+            <table class="adm-table">
+                <thead>
+                    <tr>
+                        <th>ID</th>
+                        <th>Nombre</th>
+                        <th>Correo Institucional</th>
+                        <th>Rol</th>
+                        <th>Distrito / Sucursal</th>
+                        <th>Estado</th>
+                        <th>Acciones</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @forelse($usuarios as $u)
+                        <tr>
+                            <td class="whitespace-nowrap font-mono text-xs text-slate-500">#{{ $u->id }}</td>
+                            <td class="font-semibold text-slate-900">{{ $u->name }}</td>
+                            <td class="text-xs text-slate-600">{{ $u->email }}</td>
+                            <td>
+                                <span class="px-2.5 py-0.5 rounded-full bg-salvia-50 text-salvia-800 border border-salvia-200 text-xs font-semibold">
+                                    {{ $u->getRoleNames()->implode(', ') ?: 'Sin rol' }}
+                                </span>
+                            </td>
+                            <td class="text-xs text-slate-600">
+                                {{ $u->sucursal ? ($u->sucursal->departamento . ' — ' . $u->sucursal->nombre) : 'Global / Central' }}
+                            </td>
+                            <td>
+                                @if($u->active)
+                                    <span class="badge-estado atendido">Activo</span>
+                                @else
+                                    <span class="badge-estado cancelado">Inactivo</span>
+                                @endif
+                            </td>
+                            <td class="whitespace-nowrap">
+                                <div class="flex items-center gap-1.5">
+                                    <a
+                                        href="{{ route('admin.usuarios.edit', $u->id) }}"
+                                        class="px-2.5 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-800 text-xs font-semibold transition"
+                                    >
+                                        Editar
+                                    </a>
+
+                                    @if(auth()->id() !== $u->id)
+                                        <form action="{{ route('admin.usuarios.toggle-active', $u->id) }}" method="POST">
+                                            @csrf
+                                            <button
+                                                type="submit"
+                                                class="px-2.5 py-1.5 rounded-lg text-xs font-semibold transition {{ $u->active ? 'bg-arena-100 hover:bg-arena-200 text-arena-700' : 'bg-salvia-50 hover:bg-salvia-100 text-salvia-700' }}"
+                                            >
+                                                {{ $u->active ? 'Desactivar' : 'Activar' }}
+                                            </button>
+                                        </form>
+
+                                        <form
+                                            method="POST"
+                                            action="{{ route('admin.usuarios.destroy', $u->id) }}"
+                                            data-confirm="¿Confirma eliminar permanentemente a este usuario?"
+                                        >
+                                            @csrf
+                                            @method('DELETE')
+                                            <button type="submit" class="px-2.5 py-1.5 rounded-lg bg-red-50 hover:bg-red-600 text-red-700 hover:text-white border border-red-200 text-xs font-semibold transition">
+                                                Eliminar
+                                            </button>
+                                        </form>
+                                    @else
+                                        <span class="text-[11px] text-slate-400 italic px-1">(Sesión actual)</span>
+                                    @endif
+                                </div>
+                            </td>
+                        </tr>
+                    @empty
+                        <tr>
+                            <td colspan="7" class="text-center py-10 text-sm text-slate-500">
+                                No hay usuarios registrados.
+                            </td>
+                        </tr>
+                    @endforelse
+                </tbody>
+            </table>
+        </div>
+
+        <div class="px-4 py-3 border-t border-slate-100 bg-slate-50/50">
+            {{ $usuarios->links() }}
+        </div>
+    </div>
 </div>
 @endsection

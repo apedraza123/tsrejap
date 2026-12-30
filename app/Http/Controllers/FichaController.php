@@ -17,6 +17,7 @@ use App\Support\CsvExporter;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Facades\URL;
 use App\Models\Sucursal;
 use App\Models\TipoPersona;
 
@@ -91,6 +92,19 @@ public function indexAdmin(Request $request)
     ]);
     
     $fichas = $this->fichasSvc->paginateAdmin($filters);
+    $fichas->getCollection()->transform(function (Ficha $f) {
+        $f->signed_pdf_url = URL::temporarySignedRoute(
+            'admin.reserva.pdf',
+            now()->addMinutes(60),
+            [
+                'ficha'  => $f->id,
+                'ci'     => $f->persona?->ci ?? '',
+                'numero' => $f->numero_ficha,
+                'fecha'  => optional($f->fecha_reserva)->format('Y-m-d') ?? (string) $f->fecha_reserva,
+            ]
+        );
+        return $f;
+    });
 
     $estados   = Estado::orderBy('nombre')->get();
     $servicios = Servicio::orderBy('nombre')->get();
@@ -174,11 +188,16 @@ public function exportPdfAdmin(Request $request)
     $fichas = $query->get();
 
     // 2. Cargar la vista del PDF
+    $sucursal = (auth()->user()?->sucursal_id)
+        ? (Sucursal::find(auth()->user()->sucursal_id) ?? Sucursal::porDefecto())
+        : Sucursal::porDefecto();
+
     $pdf = \Barryvdh\DomPDF\Facade\Pdf::loadView('admin.fichas.pdf_reporte', [
-        'fichas' => $fichas,
+        'fichas'   => $fichas,
+        'sucursal' => $sucursal,
         'operador' => 'REPORTE GLOBAL - ADMINISTRACIÓN',
-        'fecha' => now()->format('d/m/Y'),
-        'titulo' => 'REPORTE GENERAL DE GESTIÓN DE FICHAS'
+        'fecha'    => now()->format('d/m/Y'),
+        'titulo'   => 'REPORTE GENERAL DE GESTIÓN DE FICHAS'
     ]);
 
     // 3. Configurar papel horizontal para que entren todas las columnas
@@ -459,8 +478,13 @@ public function exportPdfOperador(Request $request)
         // Obtenemos los mismos registros que el CSV para que los archivos coincidan
         $fichas = $this->fichasSvc->rowsForCsvOperadorHoy($filters);
 
+        $sucursal = (auth()->user()?->sucursal_id)
+            ? (Sucursal::find(auth()->user()->sucursal_id) ?? Sucursal::porDefecto())
+            : Sucursal::porDefecto();
+
         $pdf = \Barryvdh\DomPDF\Facade\Pdf::loadView('admin.fichas.pdf_reporte', [
             'fichas'   => $fichas,
+            'sucursal' => $sucursal,
             'operador' => auth()->user()->name,
             'fecha'    => now()->format('d/m/Y'),
             'titulo'   => 'REPORTE DE GESTIÓN TOTAL (HOY)'
@@ -769,8 +793,13 @@ private function generarPdfGerencial(Request $request, $desde, $hasta, $operador
                     ];
                 });
 
+            $sucursal = (auth()->user()?->sucursal_id)
+                ? (Sucursal::find(auth()->user()->sucursal_id) ?? Sucursal::porDefecto())
+                : Sucursal::porDefecto();
+
             $pdf = \Barryvdh\DomPDF\Facade\Pdf::loadView('admin.fichas.pdf_gerencial', [
-                'rango'            => ($desde === $hasta) ? \Carbon\Carbon::parse($desde)->format('d/m/Y') : "$desde al $hasta",
+                'sucursal'          => $sucursal,
+                'rango'             => ($desde === $hasta) ? \Carbon\Carbon::parse($desde)->format('d/m/Y') : "$desde al $hasta",
                 'operador'         => $operadorNombre,
                 'fecha_emision'    => now()->format('d/m/Y H:i'),
                 

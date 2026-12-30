@@ -101,39 +101,11 @@ class PreReservaService
 
         $ciExt = $this->normalizarCiExt($tipoDocumentoId, $datos['ci_ext'] ?? null);
 
-        // 1. Bloqueo temporal por pre-reservas vencidas
+        // 1. Bloqueo temporal por seguridad OTP vigente o límite de pre-reservas vencidas
         if ($config) {
-            $umbralHoras  = (int) $config->horas_bloqueo_temporal;
-            $maxIntentos  = (int) $config->max_prereservas_vencidas;
-            $ahora        = now();
-            $umbralTiempo = $ahora->copy()->subHours($umbralHoras);
-
-            $conteoExpiradas = PreReserva::query()
-                ->where('tipo_documento_id', $tipoDocumentoId)
-                ->where('ci', $ci)
-                ->when($ciExt === '', function (Builder $q) {
-                    $q->where(function (Builder $sub) {
-                        $sub->whereNull('ci_ext')
-                            ->orWhere('ci_ext', '');
-                    });
-                }, fn (Builder $q) => $q->where('ci_ext', $ciExt))
-                ->where('created_at', '>=', $umbralTiempo)
-                ->where(function (Builder $query) use ($ahora) {
-                    $query->whereHas('estado', function (Builder $q) {
-                        $q->where('codigo', EstadoPreReserva::EXPIRADA);
-                    })->orWhere(function (Builder $q) use ($ahora) {
-                        $q->whereHas('estado', function (Builder $qq) {
-                            $qq->pendienteOtp();
-                        })->where('expires_at', '<', $ahora);
-                    });
-                })
-                ->count();
-
-            if ($conteoExpiradas >= $maxIntentos) {
-                return [
-                    'codigo'  => 'BLOQUEO_TEMPORAL',
-                    'message' => "Has superado el límite de pre-reservas no confirmadas. Tu cuenta ha sido bloqueada temporalmente por {$umbralHoras} horas.",
-                ];
+            $bloqueoTemporal = $this->obtenerBloqueoTemporalDocumento($tipoDocumentoId, $ci, $ciExt, $config);
+            if ($bloqueoTemporal !== null) {
+                return $bloqueoTemporal;
             }
         }
 
@@ -491,12 +463,47 @@ class PreReservaService
         }
     }
 
-    private function validarBloqueoUsuario(string $ci, Configuracion $config, int $tipoDocumentoId, string $ciExt): void
-    {
-        $umbralHoras = (int) $config->horas_bloqueo_temporal;
-        $maxIntentos = (int) $config->max_prereservas_vencidas;
-
+    /**
+     * Evalúa en una sola ruta reutilizable:
+     *   - Regla A: bloqueo vigente por seguridad OTP (`BLOQUEADA_POR_SEGURIDAD` + `otp_locked_until > NOW()`).
+     *   - Regla B: límite de pre-reservas vencidas dentro de `horas_bloqueo_temporal`.
+     *
+     * @return array{codigo: string, message: string}|null
+     */
+    private function obtenerBloqueoTemporalDocumento(
+        int $tipoDocumentoId,
+        string $ci,
+        string $ciExt,
+        Configuracion $config
+    ): ?array {
         $ahora = now();
+
+        // Regla A — Bloqueo por seguridad OTP vigente
+        $bloqueadaPorSeguridad = PreReserva::query()
+            ->where('tipo_documento_id', $tipoDocumentoId)
+            ->where('ci', $ci)
+            ->when($ciExt === '', function (Builder $q) {
+                $q->where(function (Builder $sub) {
+                    $sub->whereNull('ci_ext')
+                        ->orWhere('ci_ext', '');
+                });
+            }, fn (Builder $q) => $q->where('ci_ext', $ciExt))
+            ->whereHas('estado', function (Builder $q) {
+                $q->where('codigo', EstadoPreReserva::BLOQUEADA_POR_SEGURIDAD);
+            })
+            ->where('otp_locked_until', '>', $ahora)
+            ->exists();
+
+        if ($bloqueadaPorSeguridad) {
+            return [
+                'codigo'  => 'BLOQUEO_TEMPORAL',
+                'message' => 'Tu documento se encuentra bloqueado temporalmente por seguridad debido a múltiples intentos fallidos de verificación. Intenta nuevamente más tarde.',
+            ];
+        }
+
+        // Regla B — Límite de pre-reservas vencidas
+        $umbralHoras  = (int) $config->horas_bloqueo_temporal;
+        $maxIntentos  = (int) $config->max_prereservas_vencidas;
         $umbralTiempo = $ahora->copy()->subHours($umbralHoras);
 
         $conteoExpiradas = PreReserva::query()
@@ -521,9 +528,21 @@ class PreReservaService
             ->count();
 
         if ($conteoExpiradas >= $maxIntentos) {
-            throw new UsuarioBloqueoTemporalException(
-                "Has superado el límite de pre-reservas no confirmadas. Tu cuenta ha sido bloqueada temporalmente por {$umbralHoras} horas."
-            );
+            return [
+                'codigo'  => 'BLOQUEO_TEMPORAL',
+                'message' => "Has superado el límite de pre-reservas no confirmadas. Tu cuenta ha sido bloqueada temporalmente por {$umbralHoras} horas.",
+            ];
+        }
+
+        return null;
+    }
+
+    private function validarBloqueoUsuario(string $ci, Configuracion $config, int $tipoDocumentoId, string $ciExt): void
+    {
+        $bloqueo = $this->obtenerBloqueoTemporalDocumento($tipoDocumentoId, $ci, $ciExt, $config);
+
+        if ($bloqueo !== null) {
+            throw new UsuarioBloqueoTemporalException($bloqueo['message']);
         }
     }
 

@@ -13,7 +13,7 @@
     <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
         <div>
             <h2 class="text-lg font-bold text-slate-900">Catálogo de Requisitos</h2>
-            <p class="text-xs text-slate-500">Requisitos informados al ciudadano durante la solicitud de ficha.</p>
+            <p class="text-xs text-slate-500">Requisitos informados al ciudadano según los servicios o trámites vinculados.</p>
         </div>
         <a
             href="{{ route('admin.requisitos.create') }}"
@@ -30,7 +30,7 @@
                     <tr>
                         <th>ID</th>
                         <th>Descripción del Requisito</th>
-                        <th>Servicio Principal</th>
+                        <th>Servicios Vinculados</th>
                         <th>Estado</th>
                         <th>Creado</th>
                         <th>Acciones</th>
@@ -38,10 +38,28 @@
                 </thead>
                 <tbody>
                     @forelse($requisitos as $requisito)
+                        @php
+                            $nombresServicios = $requisito->servicios->pluck('nombre')->all();
+                            if (empty($nombresServicios) && $requisito->servicio) {
+                                $nombresServicios = [$requisito->servicio->nombre];
+                            }
+                        @endphp
                         <tr>
                             <td class="whitespace-nowrap font-mono text-xs text-slate-500">#{{ $requisito->id }}</td>
                             <td class="font-medium text-slate-900">{{ $requisito->nombre }}</td>
-                            <td class="text-xs text-slate-600">{{ $requisito->servicio?->nombre ?? 'Uso general' }}</td>
+                            <td class="text-xs text-slate-600">
+                                @if(! empty($nombresServicios))
+                                    <div class="flex flex-wrap gap-1">
+                                        @foreach($nombresServicios as $nomSrv)
+                                            <span class="px-2 py-0.5 rounded-md bg-salvia-50 text-salvia-800 border border-salvia-200 font-medium">
+                                                {{ $nomSrv }}
+                                            </span>
+                                        @endforeach
+                                    </div>
+                                @else
+                                    <span class="text-slate-400">Sin asignar</span>
+                                @endif
+                            </td>
                             <td>
                                 @if($requisito->activo)
                                     <span class="badge-estado atendido">Activo</span>

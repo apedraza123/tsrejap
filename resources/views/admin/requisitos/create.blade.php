@@ -39,17 +39,25 @@
             </div>
 
             <div>
-                <label for="servicio_id" class="block text-xs font-bold uppercase tracking-wide text-slate-700 mb-1">
-                    Servicio Referencial (Opcional)
-                </label>
-                <select id="servicio_id" name="servicio_id" class="w-full rounded-lg border-slate-300 text-sm focus:border-salvia-600 focus:ring-salvia-600">
-                    <option value="">Uso general / varios trámites</option>
-                    @foreach($servicios as $servicio)
-                        <option value="{{ $servicio->id }}" {{ (string) old('servicio_id') === (string) $servicio->id ? 'selected' : '' }}>
-                            {{ $servicio->nombre }}
-                        </option>
-                    @endforeach
-                </select>
+                <span class="block text-xs font-bold uppercase tracking-wide text-slate-700 mb-2">
+                    Servicios Asociados (Opcional)
+                </span>
+                <div class="space-y-2 max-h-56 overflow-y-auto p-3 rounded-xl bg-slate-50 border border-slate-200">
+                    @forelse($servicios as $servicio)
+                        <label class="flex items-start gap-2.5 p-2 rounded-lg bg-white border border-slate-200 cursor-pointer hover:border-salvia-400">
+                            <input
+                                type="checkbox"
+                                name="servicios[]"
+                                value="{{ $servicio->id }}"
+                                {{ in_array($servicio->id, old('servicios', [])) ? 'checked' : '' }}
+                                class="mt-0.5 rounded border-slate-300 text-salvia-600 focus:ring-salvia-500"
+                            >
+                            <span class="text-xs font-medium text-slate-700">{{ $servicio->nombre }}</span>
+                        </label>
+                    @empty
+                        <p class="text-xs text-slate-500">No hay servicios disponibles.</p>
+                    @endforelse
+                </div>
             </div>
         </div>
 

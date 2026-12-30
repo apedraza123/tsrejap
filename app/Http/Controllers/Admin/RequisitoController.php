@@ -1,97 +1,136 @@
 <?php
 
+declare(strict_types=1);
+
 namespace App\Http\Controllers\Admin;
 
 use App\Http\Controllers\Controller;
 use App\Models\Requisito;
 use App\Models\Servicio;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 
 class RequisitoController extends Controller
 {
-    // Mostrar todos los requisitos
-public function index()
-{
-    $requisitos = Requisito::with('servicio')->paginate(15); // Paginación de 15 requisitos por página
-    return view('admin.requisitos.index', compact('requisitos'));
-}
+    public function index()
+    {
+        $requisitos = Requisito::with(['servicios', 'servicio'])
+            ->orderBy('id', 'asc')
+            ->paginate(15);
 
+        return view('admin.requisitos.index', compact('requisitos'));
+    }
 
-    // Mostrar formulario para crear un nuevo requisito
     public function create()
     {
-        $servicios = Servicio::all(); // Traer todos los servicios
+        $servicios = Servicio::orderBy('nombre')->get();
+
         return view('admin.requisitos.create', compact('servicios'));
     }
 
-    // Guardar un nuevo requisito
     public function store(Request $request)
-{
-    $request->validate([
-        'nombre' => 'required|string|max:255',
-        'servicio_id' => 'nullable|exists:servicios,id', // Validación para que sea opcional
-    ]);
+    {
+        $validated = $request->validate([
+            'nombre'      => ['required', 'string', 'max:255'],
+            'servicios'   => ['nullable', 'array'],
+            'servicios.*' => ['integer', 'exists:servicios,id'],
+            'servicio_id' => ['nullable', 'integer', 'exists:servicios,id'],
+        ]);
 
-    Requisito::create([
-        'nombre' => $request->nombre,
-        'servicio_id' => $request->servicio_id, // Puede ser nulo si no se selecciona
-        'activo' => true, // Por defecto, lo creamos activo
-    ]);
+        $servicioIds = $this->extraerServicioIds($validated);
 
-    return redirect()->route('admin.requisitos.index')
-        ->with('success', 'Requisito creado correctamente.');
-}
+        DB::transaction(function () use ($validated, $servicioIds): void {
+            $requisito = Requisito::create([
+                'nombre'      => trim($validated['nombre']),
+                'servicio_id' => $servicioIds[0] ?? null,
+                'activo'      => true,
+            ]);
 
+            $requisito->servicios()->sync($servicioIds);
+        });
 
-    // Mostrar formulario para editar un requisito
+        return redirect()
+            ->route('admin.requisitos.index')
+            ->with('success', 'Requisito creado correctamente.');
+    }
+
     public function edit(Requisito $requisito)
     {
-        $servicios = Servicio::all();
+        $requisito->load('servicios');
+        $servicios = Servicio::orderBy('nombre')->get();
+
         return view('admin.requisitos.edit', compact('requisito', 'servicios'));
     }
 
-    // Actualizar un requisito
     public function update(Request $request, Requisito $requisito)
     {
-        $request->validate([
-            'nombre' => 'required|string|max:255',
-            'servicio_id' => 'nullable|exists:servicios,id', // Validación opcional
+        $validated = $request->validate([
+            'nombre'      => ['required', 'string', 'max:255'],
+            'servicios'   => ['nullable', 'array'],
+            'servicios.*' => ['integer', 'exists:servicios,id'],
+            'servicio_id' => ['nullable', 'integer', 'exists:servicios,id'],
         ]);
 
-        // Actualizar el requisito
-        $requisito->update([
-            'nombre' => $request->nombre,
-            'servicio_id' => $request->servicio_id, // Puede ser nulo
-        ]);
+        $servicioIds = $this->extraerServicioIds($validated);
 
-        return redirect()->route('admin.requisitos.index')
+        DB::transaction(function () use ($requisito, $validated, $servicioIds): void {
+            $requisito->update([
+                'nombre'      => trim($validated['nombre']),
+                'servicio_id' => $servicioIds[0] ?? null,
+            ]);
+
+            $requisito->servicios()->sync($servicioIds);
+        });
+
+        return redirect()
+            ->route('admin.requisitos.index')
             ->with('success', 'Requisito actualizado correctamente.');
     }
 
-    // Eliminar un requisito
     public function destroy(Requisito $requisito)
     {
-        $requisito->delete();
+        DB::transaction(function () use ($requisito): void {
+            $requisito->servicios()->detach();
+            $requisito->delete();
+        });
 
-        return redirect()->route('admin.requisitos.index')
+        return redirect()
+            ->route('admin.requisitos.index')
             ->with('success', 'Requisito eliminado correctamente.');
     }
 
-    // Desactivar un requisito
     public function deactivate(Requisito $requisito)
     {
         $requisito->update(['activo' => false]);
 
-        return redirect()->route('admin.requisitos.index')
+        return redirect()
+            ->route('admin.requisitos.index')
             ->with('success', 'Requisito desactivado correctamente.');
     }
 
-    // Activar un requisito
     public function activate(Requisito $requisito)
     {
         $requisito->update(['activo' => true]);
 
-        return redirect()->route('admin.requisitos.index')
+        return redirect()
+            ->route('admin.requisitos.index')
             ->with('success', 'Requisito activado correctamente.');
+    }
+
+    /**
+     * @param  array<string, mixed>  $validated
+     * @return array<int, int>
+     */
+    private function extraerServicioIds(array $validated): array
+    {
+        if (! empty($validated['servicios']) && is_array($validated['servicios'])) {
+            return array_values(array_unique(array_map('intval', $validated['servicios'])));
+        }
+
+        if (! empty($validated['servicio_id'])) {
+            return [(int) $validated['servicio_id']];
+        }
+
+        return [];
     }
 }

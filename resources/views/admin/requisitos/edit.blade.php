@@ -3,6 +3,14 @@
 @section('title', 'Editar Requisito')
 
 @section('content')
+@php
+    $idsActuales = $requisito->servicios->pluck('id')->all();
+    if (empty($idsActuales) && $requisito->servicio_id) {
+        $idsActuales = [(int) $requisito->servicio_id];
+    }
+    $seleccionados = old('servicios', $idsActuales);
+@endphp
+
 <div class="max-w-xl mx-auto space-y-5">
     @if($errors->any())
         <div class="rounded-xl bg-red-50 border border-red-200 p-4 text-sm text-red-800">
@@ -40,16 +48,23 @@
             </div>
 
             <div>
-                <label for="servicio_id" class="block text-xs font-bold uppercase tracking-wide text-slate-700 mb-1">
-                    Servicio Referencial
-                </label>
-                <select id="servicio_id" name="servicio_id" required class="w-full rounded-lg border-slate-300 text-sm focus:border-salvia-600 focus:ring-salvia-600">
+                <span class="block text-xs font-bold uppercase tracking-wide text-slate-700 mb-2">
+                    Servicios Asociados
+                </span>
+                <div class="space-y-2 max-h-56 overflow-y-auto p-3 rounded-xl bg-slate-50 border border-slate-200">
                     @foreach($servicios as $servicio)
-                        <option value="{{ $servicio->id }}" {{ (int) $requisito->servicio_id === (int) $servicio->id ? 'selected' : '' }}>
-                            {{ $servicio->nombre }}
-                        </option>
+                        <label class="flex items-start gap-2.5 p-2 rounded-lg bg-white border border-slate-200 cursor-pointer hover:border-salvia-400">
+                            <input
+                                type="checkbox"
+                                name="servicios[]"
+                                value="{{ $servicio->id }}"
+                                {{ in_array($servicio->id, $seleccionados) ? 'checked' : '' }}
+                                class="mt-0.5 rounded border-slate-300 text-salvia-600 focus:ring-salvia-500"
+                            >
+                            <span class="text-xs font-medium text-slate-700">{{ $servicio->nombre }}</span>
+                        </label>
                     @endforeach
-                </select>
+                </div>
             </div>
         </div>
 

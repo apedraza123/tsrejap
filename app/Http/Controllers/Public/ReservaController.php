@@ -220,6 +220,17 @@ class ReservaController extends Controller
 
         $diasBloqueadosSemana = $this->obtenerDiasInhabilesSemana($sucursal->id, $procId);
 
+        $horaActual = $ahoraSucursal->format('H:i:s');
+        $ventanaAbierta = $horaActual >= $sucursal->hora_apertura_reserva
+            && $horaActual < $sucursal->hora_cierre_reserva;
+
+        $motivoVentanaCerrada = null;
+        if (! $ventanaAbierta) {
+            $motivoVentanaCerrada = $horaActual < $sucursal->hora_apertura_reserva
+                ? 'Las reservas todavía no fueron habilitadas.'
+                : 'El horario para reservar ya finalizó.';
+        }
+
         [$fechasLlenas, $cuposPorFecha] = $this->calcularDisponibilidadRango(
             sucursal: $sucursal,
             servicioId: $procId,
@@ -228,12 +239,10 @@ class ReservaController extends Controller
             fechasBloqueadas: $fechasBloqueadas,
             fechasDesbloqueadas: $fechasDesbloqueadas,
             feriados: $feriados,
-            diasBloqueadosSemana: $diasBloqueadosSemana
+            diasBloqueadosSemana: $diasBloqueadosSemana,
+            ventanaAbierta: $ventanaAbierta,
+            motivoVentanaCerrada: $motivoVentanaCerrada
         );
-
-        $horaActual = $ahoraSucursal->format('H:i:s');
-        $ventanaAbierta = $horaActual >= $sucursal->hora_apertura_reserva
-            && $horaActual < $sucursal->hora_cierre_reserva;
 
         return response()->json([
             'hoy'                  => $hoyStr,
@@ -252,6 +261,7 @@ class ReservaController extends Controller
                 'hora_cierre_reserva'   => substr((string) $sucursal->hora_cierre_reserva, 0, 5),
                 'dias_habiles_visibles' => (int) $sucursal->dias_habiles_visibles,
                 'ventana_abierta'       => $ventanaAbierta,
+                'ventana_motivo'        => $motivoVentanaCerrada,
             ],
             'procedimiento'        => $procedimiento ? [
                 'id'                      => $procedimiento->id,
@@ -493,7 +503,9 @@ class ReservaController extends Controller
         array $fechasBloqueadas,
         array $fechasDesbloqueadas,
         array $feriados,
-        array $diasBloqueadosSemana
+        array $diasBloqueadosSemana,
+        bool $ventanaAbierta = true,
+        ?string $motivoVentanaCerrada = null
     ): array {
         $sucursalId = $sucursal->id;
 
@@ -613,17 +625,25 @@ class ReservaController extends Controller
                 (bool) $cap->activo && ! $esBloqueado && ! $esFeriado && ! $esInhabilDow
             ));
 
-            if ($fStr === $hoyStr && $horaActualStr >= $horaFinFull) {
+            $motivo = null;
+
+            if (! $ventanaAbierta) {
                 $abierto = false;
+                $motivo  = $motivoVentanaCerrada;
+            } elseif ($fStr === $hoyStr && $horaActualStr >= $horaFinFull) {
+                $abierto = false;
+                $motivo  = 'El horario para reservar ya finalizó.';
             }
 
             if ($cupoMax > 0 && $ocupados >= $cupoMax) {
                 $fechasLlenas[] = $fStr;
                 $abierto        = false;
+                $motivo         = $motivo ?? 'No existen cupos disponibles.';
             }
 
             $cuposPorFecha[$fStr] = [
                 'abierto'           => $abierto,
+                'motivo'            => $motivo,
                 'cupos_disponibles' => $abierto ? $disponibles : 0,
                 'cupo_maximo'       => $cupoMax,
                 'hora_inicio'       => $horaInicio,

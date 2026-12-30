@@ -453,6 +453,13 @@ document.addEventListener("DOMContentLoaded", () => {
         if (!cupoFechaTitulo || !cupoFechaDetalle) return;
 
         if (!iso) {
+            if (state.estadoFechas?.sucursal?.ventana_abierta === false) {
+                cupoFechaTitulo.textContent = "Ventana de reservas cerrada";
+                cupoFechaDetalle.textContent =
+                    state.estadoFechas.sucursal.ventana_motivo ||
+                    "El horario para reservar se encuentra fuera de vigencia en este momento.";
+                return;
+            }
             cupoFechaTitulo.textContent = "Seleccione un día habilitado en el calendario";
             cupoFechaDetalle.textContent = "Los cupos disponibles y el horario de atención se mostrarán aquí en tiempo real.";
             return;
@@ -500,6 +507,13 @@ document.addEventListener("DOMContentLoaded", () => {
                 }
                 if (horarioVentanaBadge && data.sucursal.hora_apertura_reserva && data.sucursal.hora_cierre_reserva) {
                     horarioVentanaBadge.textContent = `Reservas: ${data.sucursal.hora_apertura_reserva} a ${data.sucursal.hora_cierre_reserva}`;
+                }
+                if (data.sucursal.ventana_abierta === false) {
+                    setStepError(
+                        2,
+                        data.sucursal.ventana_motivo ||
+                            "Las reservas están temporalmente cerradas fuera del horario configurado."
+                    );
                 }
             }
 

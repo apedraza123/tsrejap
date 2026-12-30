@@ -45,19 +45,11 @@ class ConsultaService
             ->where('tipo_documento_id', (int) $tipoDoc->id)
             ->where('ci', $documentoLimpiado);
 
-        // Solo para CI se exige coincidencia exacta del complemento (vacío vs valor exacto).
+        // Solo para CI se exige coincidencia exacta del complemento (vacío es '').
         // Para PASAPORTE / Carnet de Extranjería se ignora cualquier complemento residual.
         if ($esCi) {
             $extLimpiada = str_replace(' ', '', strtoupper(trim((string) $ci_ext)));
-
-            if ($extLimpiada === '') {
-                $q->where(function ($sub) {
-                    $sub->whereNull('ci_ext')
-                        ->orWhere('ci_ext', '');
-                });
-            } else {
-                $q->where('ci_ext', $extLimpiada);
-            }
+            $q->where('ci_ext', $extLimpiada);
         }
 
         $persona = $q->first();

@@ -18,6 +18,7 @@ use App\Models\Persona;
 use App\Models\PreReserva;
 use App\Models\Servicio;
 use App\Models\Sucursal;
+use App\Models\TipoDocumento;
 use Carbon\Carbon;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Facades\DB;
@@ -48,15 +49,17 @@ class PreReservaService
         }
 
         $datos['sucursal_id'] = $sucursal->id;
-        $datos['ci']          = strtoupper(trim((string) $datos['ci']));
+        $datos['ci']          = str_replace(' ', '', strtoupper(trim((string) $datos['ci'])));
         $datos['email']       = strtolower(trim((string) $datos['email']));
         $tipoDocumentoId      = (int) $datos['tipo_documento_id'];
+        $ciExt                = $this->normalizarCiExt($tipoDocumentoId, $datos['ci_ext'] ?? null);
+        $datos['ci_ext']      = $ciExt;
 
         $this->validarVigenciaCodigoExterno($servicio, $datos, $sucursal->timezone);
 
         $otpPlano = null;
 
-        $preReserva = DB::transaction(function () use ($datos, $config, $sucursal, $servicio, $tipoDocumentoId, &$otpPlano): PreReserva {
+        $preReserva = DB::transaction(function () use ($datos, $config, $sucursal, $servicio, $tipoDocumentoId, $ciExt, &$otpPlano): PreReserva {
             // 1. Bloqueo pesimista de capacidad y verificación atómica de cupo disponible
             $this->validarDisponibilidadAtomica(
                 (string) $datos['fecha'],
@@ -65,10 +68,10 @@ class PreReservaService
             );
 
             // 2. Validaciones concurrentes bajo la transacción activa
-            $this->validarBloqueoUsuario($datos['ci'], $config);
-            $this->validarCorreoPersona($datos);
-            $this->validarFichaActiva($datos['ci'], $tipoDocumentoId);
-            $this->validarPreReservaExistente($datos);
+            $this->validarBloqueoUsuario($datos['ci'], $config, $tipoDocumentoId, $ciExt);
+            $this->validarCorreoPersona($datos, $ciExt);
+            $this->validarFichaActiva($datos['ci'], $tipoDocumentoId, $ciExt);
+            $this->validarPreReservaExistente($datos, $ciExt);
 
             $estado       = $this->obtenerEstadoPendiente();
             $expiraciones = $this->calcularExpiraciones($config);
@@ -185,8 +188,10 @@ class PreReservaService
         }
     }
 
-    private function validarPreReservaExistente(array $datos): void
+    private function validarPreReservaExistente(array $datos, string $ciExt): void
     {
+        $tipoDocumentoId = (int) $datos['tipo_documento_id'];
+
         $existeCiActivo = PreReserva::activas()
             ->whereHas('estado', function (Builder $q) {
                 $q->whereIn('codigo', [
@@ -194,7 +199,14 @@ class PreReservaService
                     EstadoPreReserva::OTP_VALIDADO,
                 ]);
             })
+            ->where('tipo_documento_id', $tipoDocumentoId)
             ->where('ci', $datos['ci'])
+            ->when($ciExt === '', function (Builder $q) {
+                $q->where(function (Builder $sub) {
+                    $sub->whereNull('ci_ext')
+                        ->orWhere('ci_ext', '');
+                });
+            }, fn (Builder $q) => $q->where('ci_ext', $ciExt))
             ->lockForUpdate()
             ->exists();
 
@@ -241,7 +253,7 @@ class PreReservaService
         }
     }
 
-    private function validarBloqueoUsuario(string $ci, Configuracion $config): void
+    private function validarBloqueoUsuario(string $ci, Configuracion $config, int $tipoDocumentoId, string $ciExt): void
     {
         $umbralHoras = (int) $config->horas_bloqueo_temporal;
         $maxIntentos = (int) $config->max_prereservas_vencidas;
@@ -250,7 +262,14 @@ class PreReservaService
         $umbralTiempo = $ahora->copy()->subHours($umbralHoras);
 
         $conteoExpiradas = PreReserva::query()
+            ->where('tipo_documento_id', $tipoDocumentoId)
             ->where('ci', $ci)
+            ->when($ciExt === '', function (Builder $q) {
+                $q->where(function (Builder $sub) {
+                    $sub->whereNull('ci_ext')
+                        ->orWhere('ci_ext', '');
+                });
+            }, fn (Builder $q) => $q->where('ci_ext', $ciExt))
             ->where('created_at', '>=', $umbralTiempo)
             ->where(function (Builder $query) use ($ahora) {
                 $query->whereHas('estado', function (Builder $q) {
@@ -270,11 +289,12 @@ class PreReservaService
         }
     }
 
-    private function validarFichaActiva(string $ci, int $tipoDocumentoId): void
+    private function validarFichaActiva(string $ci, int $tipoDocumentoId, string $ciExt): void
     {
         $persona = Persona::query()
             ->where('tipo_documento_id', $tipoDocumentoId)
             ->where('ci', $ci)
+            ->where('ci_ext', $ciExt)
             ->lockForUpdate()
             ->first();
 
@@ -297,13 +317,14 @@ class PreReservaService
         }
     }
 
-    private function validarCorreoPersona(array $datos): void
+    private function validarCorreoPersona(array $datos, string $ciExt): void
     {
         $correo = strtolower(trim((string) $datos['email']));
 
         $persona = Persona::query()
             ->where('tipo_documento_id', (int) $datos['tipo_documento_id'])
             ->where('ci', $datos['ci'])
+            ->where('ci_ext', $ciExt)
             ->lockForUpdate()
             ->first();
 
@@ -334,6 +355,15 @@ class PreReservaService
     | Helpers de Negocio y Persistencia
     |--------------------------------------------------------------------------
     */
+
+    private function normalizarCiExt(int $tipoDocumentoId, mixed $ciExtRaw): string
+    {
+        $tipoDoc = TipoDocumento::find($tipoDocumentoId);
+        $esCi    = $tipoDoc && strtoupper(trim((string) $tipoDoc->sigla)) === 'CI';
+        $clean   = str_replace(' ', '', strtoupper(trim((string) $ciExtRaw)));
+
+        return ($esCi && $clean !== '') ? $clean : '';
+    }
 
     private function obtenerEstadoPendiente(): EstadoPreReserva
     {

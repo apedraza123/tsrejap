@@ -65,7 +65,7 @@ class ReservaService
         $ap     = trim((string) ($data['apellido_paterno'] ?? ''));
         $am     = trim((string) ($data['apellido_materno'] ?? ''));
         $ciExtClean = str_replace(' ', '', strtoupper(trim((string) ($data['ci_ext'] ?? ''))));
-        $ciExt      = ($esCi && $ciExtClean !== '') ? $ciExtClean : null;
+        $ciExt      = ($esCi && $ciExtClean !== '') ? $ciExtClean : '';
 
         $idCategoria = (int) ($data['tipo_persona_id'] ?? 5);
         $categoria   = TipoPersona::find($idCategoria);
@@ -134,9 +134,9 @@ class ReservaService
             $persona = Persona::query()
                 ->where('tipo_documento_id', $tipoDocumentoId)
                 ->where('ci', $ci)
+                ->where('ci_ext', $ciExt)
                 ->lockForUpdate()
-                ->first()
-                ?? Persona::query()->where('ci', $ci)->lockForUpdate()->first();
+                ->first();
 
             if ($persona) {
                 $fichaBloqueante = Ficha::query()
@@ -154,7 +154,11 @@ class ReservaService
                     ];
                 }
             } else {
-                $persona = new Persona(['ci' => $ci]);
+                $persona = new Persona([
+                    'tipo_documento_id' => $tipoDocumentoId,
+                    'ci'                => $ci,
+                    'ci_ext'            => $ciExt,
+                ]);
             }
 
             $persona->tipo_documento_id = $tipoDocumentoId;
@@ -276,13 +280,17 @@ class ReservaService
             $ci              = str_replace(' ', '', strtoupper(trim((string) $preReserva->ci)));
             $tipoDocumentoId = (int) $preReserva->tipo_documento_id;
             $correo          = strtolower(trim((string) $preReserva->email));
+            $tipoDocObjPre   = TipoDocumento::find($tipoDocumentoId);
+            $esCiPre         = $tipoDocObjPre && strtoupper(trim((string) $tipoDocObjPre->sigla)) === 'CI';
+            $ciExtClean      = str_replace(' ', '', strtoupper(trim((string) ($preReserva->ci_ext ?? ''))));
+            $ciExtPre        = ($esCiPre && $ciExtClean !== '') ? $ciExtClean : '';
 
             $persona = Persona::query()
                 ->where('tipo_documento_id', $tipoDocumentoId)
                 ->where('ci', $ci)
+                ->where('ci_ext', $ciExtPre)
                 ->lockForUpdate()
-                ->first()
-                ?? Persona::query()->where('ci', $ci)->lockForUpdate()->first();
+                ->first();
 
             if (! $persona) {
                 $correoDeOtro = Persona::query()
@@ -297,9 +305,11 @@ class ReservaService
                     ];
                 }
 
-                $persona        = new Persona();
-                $persona->ci    = $ci;
-                $persona->email = $correo;
+                $persona                    = new Persona();
+                $persona->tipo_documento_id = $tipoDocumentoId;
+                $persona->ci                = $ci;
+                $persona->ci_ext            = $ciExtPre;
+                $persona->email             = $correo;
             } else {
                 if (empty($persona->email)) {
                     $correoDeOtro = Persona::query()
@@ -345,8 +355,7 @@ class ReservaService
             $persona->apellido_materno  = ! empty($preReserva->apellido_materno)
                 ? trim((string) $preReserva->apellido_materno)
                 : null;
-            $ciExtClean      = str_replace(' ', '', strtoupper(trim((string) ($preReserva->ci_ext ?? ''))));
-            $persona->ci_ext = $ciExtClean !== '' ? $ciExtClean : null;
+            $persona->ci_ext = $ciExtPre;
             $persona->save();
 
             $datos = [

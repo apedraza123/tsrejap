@@ -172,7 +172,23 @@ class ReservaController extends Controller
         }
 
         if (! $ficha && $request->filled(['ci', 'numero', 'fecha'])) {
-            $persona = Persona::where('ci', strtoupper(trim((string) $request->query('ci'))))->first();
+            $personaQuery = Persona::where(
+                'ci',
+                str_replace(' ', '', strtoupper(trim((string) $request->query('ci'))))
+            );
+
+            if ($request->filled('tipo_documento_id')) {
+                $personaQuery->where('tipo_documento_id', (int) $request->query('tipo_documento_id'));
+            }
+
+            if ($request->has('ci_ext')) {
+                $personaQuery->where(
+                    'ci_ext',
+                    str_replace(' ', '', strtoupper(trim((string) $request->query('ci_ext'))))
+                );
+            }
+
+            $persona = $personaQuery->first();
             if ($persona) {
                 $numRaw = trim((string) $request->query('numero'));
                 $soloDigitos = preg_replace('/\D+/', '', $numRaw);

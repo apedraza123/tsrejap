@@ -1006,6 +1006,51 @@ document.addEventListener("DOMContentLoaded", () => {
 
     btnStep1Next?.addEventListener("click", async () => {
         if (!validarPaso1()) return;
+
+        if (state.servicio?.requiereCodigo) {
+            const codigo = (codApostillaInput?.value || "").trim().toUpperCase();
+            const textoOriginal = btnStep1Next.textContent;
+            const csrfToken = document.querySelector('meta[name="csrf-token"]')?.getAttribute("content") || "";
+
+            btnStep1Next.disabled = true;
+            btnStep1Next.textContent = "Verificando...";
+
+            try {
+                const resp = await fetch("/reserva/verificar-codigo-apostilla", {
+                    method: "POST",
+                    headers: {
+                        "Content-Type": "application/json",
+                        Accept: "application/json",
+                        "X-CSRF-TOKEN": csrfToken,
+                    },
+                    body: JSON.stringify({ codigo_apostilla: codigo }),
+                });
+
+                if (resp.ok) {
+                    const data = await resp.json();
+                    if (data && data.disponible === false) {
+                        const msg = data.message || "El código ingresado ya no está disponible.";
+                        setStepError(1, msg);
+                        Swal.fire({
+                            icon: "info",
+                            title: "Código ya utilizado",
+                            text: msg,
+                            confirmButtonText: "Entendido",
+                            confirmButtonColor: "#458353",
+                        });
+                        codApostillaInput?.focus();
+                        return;
+                    }
+                }
+                // Fail-open controlado ante errores de red o 429: Paso 3 y Paso 4 siguen protegiendo el código.
+            } catch (_err) {
+                // Continuar al Paso 2 sin bloquear por error transitorio de red
+            } finally {
+                btnStep1Next.disabled = false;
+                btnStep1Next.textContent = textoOriginal;
+            }
+        }
+
         irAPaso(2);
         await cargarCalendarioServicio(true);
     });

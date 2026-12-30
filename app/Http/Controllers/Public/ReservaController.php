@@ -141,6 +141,31 @@ class ReservaController extends Controller
     }
 
     /**
+     * Pre-chequeo ligero y de solo lectura del código de apostilla/externo para el Paso 1.
+     * Devuelve estrictamente { disponible: true } o { disponible: false, codigo: "APOSTILLA_EN_USO", message }.
+     */
+    public function verificarCodigoApostilla(Request $request): JsonResponse
+    {
+        $validated = $request->validate([
+            'codigo_apostilla' => ['required', 'string', 'max:50', 'regex:/^[A-Za-z0-9\-]+$/'],
+        ]);
+
+        $bloqueo = $this->preReservaService->verificarCodigoApostilla((string) $validated['codigo_apostilla']);
+
+        if ($bloqueo !== null) {
+            return response()->json([
+                'disponible' => false,
+                'codigo'     => $bloqueo['codigo'],
+                'message'    => $bloqueo['message'],
+            ], 200);
+        }
+
+        return response()->json([
+            'disponible' => true,
+        ], 200);
+    }
+
+    /**
      * Pre-chequeo ligero y de solo lectura para el Paso 3 del wizard.
      * Devuelve estrictamente { disponible: true } o { disponible: false, codigo, message }.
      */

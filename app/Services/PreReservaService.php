@@ -31,6 +31,54 @@ class PreReservaService
     ) {}
 
     /**
+     * Verifica en modo solo lectura (sin lockForUpdate) si un código de apostilla/externo
+     * ya está retenido por una pre-reserva vigente o utilizado en una ficha no cancelada/anulada.
+     *
+     * @return array{codigo: string, message: string}|null
+     */
+    public function verificarCodigoApostilla(string $codigo): ?array
+    {
+        $codigoApostilla = strtoupper(trim($codigo));
+
+        if ($codigoApostilla === '') {
+            return null;
+        }
+
+        $apostillaEnProceso = PreReserva::activas()
+            ->whereHas('estado', function (Builder $q) {
+                $q->whereIn('codigo', [
+                    EstadoPreReserva::PENDIENTE_OTP,
+                    EstadoPreReserva::OTP_VALIDADO,
+                ]);
+            })
+            ->where('codigo_apostilla', $codigoApostilla)
+            ->exists();
+
+        if ($apostillaEnProceso) {
+            return [
+                'codigo'  => 'APOSTILLA_EN_USO',
+                'message' => 'El código de apostilla ingresado ya se encuentra en proceso de reserva.',
+            ];
+        }
+
+        $apostillaUsada = Ficha::query()
+            ->where('codigo_apostilla', $codigoApostilla)
+            ->whereHas('estado', function (Builder $q) {
+                $q->whereRaw("LOWER(TRIM(nombre)) NOT IN ('cancelado', 'anulado')");
+            })
+            ->exists();
+
+        if ($apostillaUsada) {
+            return [
+                'codigo'  => 'APOSTILLA_EN_USO',
+                'message' => 'El código de apostilla ingresado ya fue utilizado en una reserva confirmada.',
+            ];
+        }
+
+        return null;
+    }
+
+    /**
      * Pre-chequeo de solo lectura para el Paso 3 del wizard (sin lockForUpdate).
      * Verifica únicamente:
      *   1) Bloqueo temporal por pre-reservas vencidas.
@@ -139,37 +187,9 @@ class PreReservaService
 
         // 4. Código de apostilla ya en proceso o utilizado en ficha activa
         if (! empty($datos['codigo_apostilla'])) {
-            $codigoApostilla = strtoupper(trim((string) $datos['codigo_apostilla']));
-
-            $apostillaEnProceso = PreReserva::activas()
-                ->whereHas('estado', function (Builder $q) {
-                    $q->whereIn('codigo', [
-                        EstadoPreReserva::PENDIENTE_OTP,
-                        EstadoPreReserva::OTP_VALIDADO,
-                    ]);
-                })
-                ->where('codigo_apostilla', $codigoApostilla)
-                ->exists();
-
-            if ($apostillaEnProceso) {
-                return [
-                    'codigo'  => 'APOSTILLA_EN_USO',
-                    'message' => 'El código de apostilla ingresado ya se encuentra en proceso de reserva.',
-                ];
-            }
-
-            $apostillaUsada = Ficha::query()
-                ->where('codigo_apostilla', $codigoApostilla)
-                ->whereHas('estado', function (Builder $q) {
-                    $q->whereRaw("LOWER(TRIM(nombre)) NOT IN ('cancelado', 'anulado')");
-                })
-                ->exists();
-
-            if ($apostillaUsada) {
-                return [
-                    'codigo'  => 'APOSTILLA_EN_USO',
-                    'message' => 'El código de apostilla ingresado ya fue utilizado en una reserva confirmada.',
-                ];
+            $bloqueoApostilla = $this->verificarCodigoApostilla((string) $datos['codigo_apostilla']);
+            if ($bloqueoApostilla !== null) {
+                return $bloqueoApostilla;
             }
         }
 

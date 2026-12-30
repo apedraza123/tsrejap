@@ -32,6 +32,10 @@ Route::post('/reserva', [PublicReservaController::class, 'store'])
     ->middleware('throttle:10,1')
     ->name('reserva.store');
 
+Route::post('/reserva/verificar-codigo-apostilla', [PublicReservaController::class, 'verificarCodigoApostilla'])
+    ->middleware('throttle:15,1')
+    ->name('reserva.verificar-apostilla');
+
 Route::post('/reserva/verificar-disponibilidad-documento', [PublicReservaController::class, 'verificarDocumento'])
     ->middleware('throttle:15,1')
     ->name('reserva.verificar-documento');

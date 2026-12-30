@@ -93,8 +93,12 @@ return redirect()
     ->with('success', 'Reserva registrada correctamente.');
 
     } catch (\Throwable $e) {
-        // (Opcional) Log::error($e);
-        return back()->with('error', 'Ocurrió un error: '.$e->getMessage());
+        \Illuminate\Support\Facades\Log::error('Error en Admin\\ReservaController@store', [
+            'exception' => $e::class,
+            'message'   => $e->getMessage(),
+        ]);
+
+        return back()->with('error', 'Ocurrió un inconveniente al registrar la reserva. Verifique los datos e intente nuevamente.');
     }
 }
 

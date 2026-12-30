@@ -109,16 +109,24 @@
                                 required
                                 autofocus>
 
-                            @error('codigo')
+                            @if($errors->has('codigo') || $errors->has('otp'))
                                 <div class="invalid-feedback fw-bold mt-2" style="color: #dc2626; margin-top: 8px;">
-                                    {{ $message }}
+                                    {{ $errors->first('codigo') ?: $errors->first('otp') }}
                                 </div>
-                            @enderror
+                            @endif
                         </div>
 
                         {{-- Botón 1: Confirmar Reserva (Azul bonito) --}}
                         <button type="submit" class="btn-confirmar-otp">
                             Confirmar Reserva
+                        </button>
+                    </form>
+
+                    {{-- Reenviar OTP --}}
+                    <form action="{{ route('otp.reenviar', $preReserva->uuid) }}" method="POST" style="margin-top: 12px;">
+                        @csrf
+                        <button type="submit" class="btn-volver-inicio">
+                            Reenviar código
                         </button>
                     </form>
 

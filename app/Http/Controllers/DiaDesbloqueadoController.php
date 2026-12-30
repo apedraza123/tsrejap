@@ -16,12 +16,21 @@ class DiaDesbloqueadoController extends Controller
         ]);
         DiaDesbloqueado::create(['fecha' => $request->fecha]);
         return response()->json(['success' => true]);
-    } catch (\Exception $e) {
+    } catch (\Illuminate\Validation\ValidationException $e) {
         return response()->json([
             'success' => false,
-            'error' => $e->getMessage(),
-            'line' => $e->getLine(),
-            'file' => $e->getFile(),
+            'message' => 'Datos de fecha no válidos.',
+            'errors'  => $e->errors(),
+        ], 422);
+    } catch (\Throwable $e) {
+        \Illuminate\Support\Facades\Log::error('Error en DiaDesbloqueadoController@store', [
+            'exception' => $e::class,
+            'message'   => $e->getMessage(),
+        ]);
+
+        return response()->json([
+            'success' => false,
+            'message' => 'No fue posible registrar la excepción de calendario.',
         ], 500);
     }
 }

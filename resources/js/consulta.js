@@ -134,19 +134,11 @@ document.addEventListener('DOMContentLoaded', function () {
       resEstadoObj.style.color = (estado.toLowerCase() === 'pendiente') ? '#d63384' : '#16a34a';
 
       if (btnDescargarPdf) {
-        if (estado.toLowerCase() === 'pendiente') {
-          const base = btnDescargarPdf.getAttribute('data-pdf-base'); 
-          const params = new URLSearchParams({
-            ci: p.ci,
-            numero: f.numero_ficha,
-            fecha: soloFecha(f.fecha_reserva),
-            servicio: f.servicio,
-            nombre: nombreCompleto,
-            codigo_apostilla: f.codigo_apostilla || ''
-          });
-          btnDescargarPdf.href = `${base}?${params.toString()}`;
+        if (estado.toLowerCase() === 'pendiente' && f.pdf_url) {
+          btnDescargarPdf.href = f.pdf_url;
           btnDescargarPdf.style.display = 'inline-block';
         } else {
+          btnDescargarPdf.removeAttribute('href');
           btnDescargarPdf.style.display = 'none';
         }
       }

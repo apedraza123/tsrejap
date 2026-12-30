@@ -15,6 +15,9 @@ use Illuminate\Support\Facades\Response;
 use App\Services\FichaService;
 use App\Support\CsvExporter;
 use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Log;
+use App\Models\Sucursal;
 use App\Models\TipoPersona;
 
 class FichaController extends Controller
@@ -44,26 +47,21 @@ class FichaController extends Controller
                 ($r->persona->apellido_materno ?? '')
             );
 
-            // IMPORTANTE: Quitamos el uso de $safe() en Ficha y CI para usar la fórmula =" "
             return [
-            $fecha,
-            '="' . $fichaValor . '"',
-            optional($r->servicio)->nombre,
-            optional($r->estado)->nombre,
-            '="' . $ci . '"',
-
-            $r->persona->email ?? '',
-
-            optional($r->created_at)->format('d/m/Y'),
-            optional($r->created_at)->format('H:i:s'),
-
-            $r->ip_address ?? '',
-            $r->created_from ?? '',
-
-            $nombre,
-            $r->atendidoPor?->name ?? '',
-            optional($r->atendido_en)->format('H:i'),
-        ];
+                $safe($fecha),
+                $safe($fichaValor),
+                $safe(optional($r->servicio)->nombre),
+                $safe(optional($r->estado)->nombre),
+                $safe($ci),
+                $safe($r->persona->email ?? ''),
+                $safe(optional($r->created_at)->format('d/m/Y')),
+                $safe(optional($r->created_at)->format('H:i:s')),
+                $safe($r->ip_address ?? ''),
+                $safe($r->created_from ?? ''),
+                $safe($nombre),
+                $safe($r->atendidoPor?->name ?? ''),
+                $safe(optional($r->atendido_en)->format('H:i')),
+            ];
         };
     });
 }
@@ -266,107 +264,106 @@ public function exportPdfAdmin(Request $request)
 
 public function atenderSiguiente(Request $request)
 {
-    $hoy = \Carbon\Carbon::today()->toDateString();
+    $hoy  = \Carbon\Carbon::today()->toDateString();
     $user = auth()->user();
 
-    // 1. Obtener IDs necesarios de estados
-    $estadoIds = Estado::selectRaw("id, LOWER(TRIM(nombre)) as n")->pluck('id', 'n');
-    $idPendiente = (int)($estadoIds['pendiente'] ?? 0);
-    $idRevision  = (int)($estadoIds['revisión'] ?? ($estadoIds['revision'] ?? 0));
+    $sucursal = ($user && $user->sucursal_id)
+        ? (Sucursal::find($user->sucursal_id) ?? Sucursal::porDefecto())
+        : Sucursal::porDefecto();
 
-    // 2. LÓGICA DE ALTERNANCIA: Consultamos el contador global en Cache
-    $contadorPrioridad = Cache::get('contador_atencion_prioridad', 0);
-    $tocaGeneral = ($contadorPrioridad >= 2);
-    $ficha = null;
+    $ratioPreferencial = max(1, (int) ($sucursal->ratio_preferencial ?? 2));
+    $cacheKeyContador  = "contador_atencion_prioridad:sucursal:{$sucursal->id}";
 
-    // 3. PASO A: Si toca general, buscamos solo categorías ACTIVAS de prioridad >= 10
-    if ($tocaGeneral) {
-        $ficha = Ficha::with(['persona', 'tipoPersona']) // Aseguramos traer tipoPersona
+    $estadoIds   = Estado::selectRaw("id, LOWER(TRIM(nombre)) as n")->pluck('id', 'n');
+    $idPendiente = (int) ($estadoIds['pendiente'] ?? 0);
+    $idRevision  = (int) ($estadoIds['revisión'] ?? ($estadoIds['revision'] ?? 0));
+
+    $ficha = DB::transaction(function () use ($hoy, $user, $sucursal, $ratioPreferencial, $cacheKeyContador, $idPendiente, $idRevision) {
+        $contadorPrioridad = (int) Cache::get($cacheKeyContador, 0);
+        $tocaGeneral       = ($contadorPrioridad >= $ratioPreferencial);
+        $seleccionada      = null;
+
+        $baseQuery = fn () => Ficha::with(['persona.tipoDocumento', 'tipoPersona'])
             ->join('tipos_personas', 'fichas.tipo_persona', '=', 'tipos_personas.sigla')
             ->select('fichas.*')
-            ->whereDate('fichas.fecha_reserva', $hoy)
+            ->where('fichas.sucursal_id', $sucursal->id)
+            ->where('fichas.fecha_reserva', $hoy)
             ->where('fichas.estado_id', $idPendiente)
             ->whereNull('fichas.operador_asignado_id')
-            ->where('tipos_personas.prioridad', '>=', 10)
-            ->where('tipos_personas.activo', true)
-            ->orderBy('fichas.numero_ficha', 'asc')
-            ->first();
+            ->where('tipos_personas.activo', true);
 
-        if ($ficha) {
-            Cache::put('contador_atencion_prioridad', 0, 1440); 
-        }
-    }
-
-    // 4. PASO B: Si toca preferencial, buscamos categorías ACTIVAS de prioridad < 10
-    if (!$ficha) {
-        $ficha = Ficha::with(['persona', 'tipoPersona']) // Aseguramos traer tipoPersona
-            ->join('tipos_personas', 'fichas.tipo_persona', '=', 'tipos_personas.sigla')
-            ->select('fichas.*')
-            ->whereDate('fichas.fecha_reserva', $hoy)
-            ->where('fichas.estado_id', $idPendiente)
-            ->whereNull('fichas.operador_asignado_id')
-            ->where('tipos_personas.prioridad', '<', 10)
-            ->where('tipos_personas.activo', true)
-            ->orderBy('tipos_personas.prioridad', 'asc')
-            ->orderBy('fichas.numero_ficha', 'asc')
-            ->first();
-
-        if ($ficha) {
-            Cache::increment('contador_atencion_prioridad');
-        } else {
-            // 5. PASO C: Si no hay preferenciales, atendemos a cualquier categoría ACTIVA disponible
-            $ficha = Ficha::with(['persona', 'tipoPersona']) // Aseguramos traer tipoPersona
-                ->join('tipos_personas', 'fichas.tipo_persona', '=', 'tipos_personas.sigla')
-                ->select('fichas.*')
-                ->whereDate('fichas.fecha_reserva', $hoy)
-                ->where('fichas.estado_id', $idPendiente)
-                ->whereNull('fichas.operador_asignado_id')
-                ->where('tipos_personas.activo', true)
+        if ($tocaGeneral) {
+            $seleccionada = $baseQuery()
+                ->where('tipos_personas.prioridad', '>=', 10)
                 ->orderBy('fichas.numero_ficha', 'asc')
+                ->lockForUpdate()
                 ->first();
-            
-            if ($ficha) {
-                Cache::put('contador_atencion_prioridad', 0, 1440);
+
+            if ($seleccionada) {
+                Cache::put($cacheKeyContador, 0, 1440);
             }
         }
-    }
 
-    if (!$ficha) {
-        // Cambiamos a 200 (OK) para que el JavaScript lo procese sin entrar al bloque catch
-        return response()->json(['ok' => false, 'message' => 'No hay más fichas pendientes de categorías activas.'], 200); 
-    }
+        if (! $seleccionada) {
+            $seleccionada = $baseQuery()
+                ->where('tipos_personas.prioridad', '<', 10)
+                ->orderBy('tipos_personas.prioridad', 'asc')
+                ->orderBy('fichas.numero_ficha', 'asc')
+                ->lockForUpdate()
+                ->first();
 
-    // 6. Bloqueo y asignación
-    $ficha->estado_id = $idRevision;
-    $ficha->operador_asignado_id = $user->id;
-    $ficha->atendido_por = $user->id;
-    $ficha->atendido_en = now();
-    $ficha->save();
+            if ($seleccionada) {
+                Cache::put($cacheKeyContador, $contadorPrioridad + 1, 1440);
+            } else {
+                $seleccionada = $baseQuery()
+                    ->orderBy('fichas.numero_ficha', 'asc')
+                    ->lockForUpdate()
+                    ->first();
+
+                if ($seleccionada) {
+                    Cache::put($cacheKeyContador, 0, 1440);
+                }
+            }
+        }
+
+        if (! $seleccionada) {
+            return null;
+        }
+
+        $seleccionada->estado_id            = $idRevision;
+        $seleccionada->operador_asignado_id = $user->id;
+        $seleccionada->atendido_por         = $user->id;
+        $seleccionada->atendido_en          = now();
+        $seleccionada->save();
+
+        return $seleccionada;
+    });
+
+    if (! $ficha) {
+        return response()->json(['ok' => false, 'message' => 'No hay más fichas pendientes de categorías activas.'], 200);
+    }
 
     event(new \App\Events\FichaEstadoCambiado($ficha));
 
-    // Armamos el CI completo para el SweetAlert
     $ciCompleto = $ficha->persona->ci ?? '';
-    if (!empty($ficha->persona->ci_ext)) {
+    if (! empty($ficha->persona->ci_ext)) {
         $ciCompleto .= ' - ' . $ficha->persona->ci_ext;
     }
 
-    // Obtenemos la sigla de manera segura
     $sigla = $ficha->tipoPersona->sigla ?? $ficha->tipo_persona ?? 'G';
 
     return response()->json([
-        'ok' => true,
-        'ficha_id' => $ficha->id,
-        'tipo_documento' => $ficha->persona->tipoDocumento->sigla ?? 'CI',
-        'persona_nombre' => trim(($ficha->persona->nombre ?? '') . ' ' . ($ficha->persona->apellido_paterno ?? '') . ' ' . ($ficha->persona->apellido_materno ?? '')),
-        'persona_ci' => $ciCompleto,
-        'verify_code' => $ficha->verify_code,
-        'codigo_apostilla' => $ficha->codigo_apostilla,
-        'estado_id' => $ficha->estado_id,
-        // CORRECCIÓN: Uso seguro de la sigla
-        'num_ficha_display' => $ficha->codigo_completo ?? ($sigla . '-' . $ficha->numero_ficha), 
-        'fecha_reserva' => \Carbon\Carbon::parse($ficha->fecha_reserva)->format('d/m/Y'),
-        'message' => 'Ficha asignada correctamente.'
+        'ok'                => true,
+        'ficha_id'          => $ficha->id,
+        'tipo_documento'    => $ficha->persona->tipoDocumento->sigla ?? 'CI',
+        'persona_nombre'    => trim(($ficha->persona->nombre ?? '') . ' ' . ($ficha->persona->apellido_paterno ?? '') . ' ' . ($ficha->persona->apellido_materno ?? '')),
+        'persona_ci'        => $ciCompleto,
+        'verify_code'       => $ficha->verify_code,
+        'codigo_apostilla'  => $ficha->codigo_apostilla,
+        'estado_id'         => $ficha->estado_id,
+        'num_ficha_display' => $ficha->codigo_completo ?? ($sigla . '-' . $ficha->numero_ficha),
+        'fecha_reserva'     => \Carbon\Carbon::parse($ficha->fecha_reserva)->format('d/m/Y'),
+        'message'           => 'Ficha asignada correctamente.',
     ]);
 }
 /**
@@ -401,24 +398,20 @@ public function exportCsvOperador(Request $request)
                 $atendidoPor = $r->atendidoPor?->name ?? ($r->operadorAsignado?->name ?? 'SIN ASIGNAR');
 
                 return [
-                $fecha,
-                '="' . $fichaValor . '"',
-                optional($r->servicio)->nombre ?? 'N/A',
-                mb_strtoupper(optional($r->estado)->nombre ?? 'Pendiente'),
-                '="' . $ci . '"',
-
-                $r->persona->email ?? '',
-
-                optional($r->created_at)->format('d/m/Y'),
-                optional($r->created_at)->format('H:i:s'),
-
-                $r->ip_address ?? '',
-                $r->created_from ?? '',
-
-                $nombre,
-                $atendidoPor,
-                optional($r->atendido_en)->format('H:i') ?? '—',
-            ];
+                    $safe($fecha),
+                    $safe($fichaValor),
+                    $safe(optional($r->servicio)->nombre ?? 'N/A'),
+                    $safe(mb_strtoupper(optional($r->estado)->nombre ?? 'Pendiente')),
+                    $safe($ci),
+                    $safe($r->persona->email ?? ''),
+                    $safe(optional($r->created_at)->format('d/m/Y')),
+                    $safe(optional($r->created_at)->format('H:i:s')),
+                    $safe($r->ip_address ?? ''),
+                    $safe($r->created_from ?? ''),
+                    $safe($nombre),
+                    $safe($atendidoPor),
+                    $safe(optional($r->atendido_en)->format('H:i') ?? '—'),
+                ];
             };
         });
 
@@ -443,8 +436,15 @@ public function exportCsvOperador(Request $request)
             ';'
         );
 
-    } catch (\Exception $e) {
-        return response()->json(['error' => $e->getMessage()], 500);
+    } catch (\Throwable $e) {
+        Log::error('Error en FichaController@exportCsvOperador', [
+            'exception' => $e::class,
+            'message'   => $e->getMessage(),
+        ]);
+
+        return $request->expectsJson()
+            ? response()->json(['ok' => false, 'message' => 'No fue posible generar el reporte CSV.'], 500)
+            : back()->with('error', 'No fue posible generar el reporte CSV.');
     }
 }   
 
@@ -469,8 +469,15 @@ public function exportPdfOperador(Request $request)
         $pdf->setPaper('letter', 'portrait');
         return $pdf->download('gestion_completa_' . date('His') . '.pdf');
 
-    } catch (\Exception $e) {
-        return response()->json(['error' => $e->getMessage()], 500);
+    } catch (\Throwable $e) {
+        Log::error('Error en FichaController@exportPdfOperador', [
+            'exception' => $e::class,
+            'message'   => $e->getMessage(),
+        ]);
+
+        return $request->expectsJson()
+            ? response()->json(['ok' => false, 'message' => 'No fue posible generar el reporte PDF.'], 500)
+            : back()->with('error', 'No fue posible generar el reporte PDF.');
     }
 }
 public function edit(Ficha $ficha)
@@ -782,13 +789,23 @@ private function generarPdfGerencial(Request $request, $desde, $hasta, $operador
 
             return $pdf->setPaper('letter', 'portrait')->download('reporte_gestion_' . date('His') . '.pdf');
 
-        } catch (\Exception $e) {
-            return response()->json(['error' => $e->getMessage()], 500);
+        } catch (\Throwable $e) {
+            Log::error('Error en FichaController@generarPdfGerencial', [
+                'exception' => $e::class,
+                'message'   => $e->getMessage(),
+            ]);
+
+            return $request->expectsJson()
+                ? response()->json(['ok' => false, 'message' => 'No fue posible generar el reporte gerencial.'], 500)
+                : back()->with('error', 'No fue posible generar el reporte gerencial.');
         }
     }
 
     public function pollingLocal(\Illuminate\Http\Request $request)
     {
+        $request->validate([
+            'desde' => ['nullable', 'date'],
+        ]);
         // 1. Tomamos la hora de la última consulta
         $desde = $request->query('desde', now()->subSeconds(35)->toDateTimeString());
         

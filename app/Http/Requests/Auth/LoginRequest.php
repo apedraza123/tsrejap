@@ -12,28 +12,29 @@ use Illuminate\Validation\ValidationException;
 class LoginRequest extends FormRequest
 {
     /**
-     * Determine if the user is authorized to make this request.
+     * Mensaje uniforme para evitar enumeración de correos o estado de cuentas.
      */
+    private const MENSAJE_CREDENCIALES_INVALIDAS = 'Las credenciales proporcionadas no son válidas o la cuenta no se encuentra habilitada.';
+
     public function authorize(): bool
     {
         return true;
     }
 
     /**
-     * Get the validation rules that apply to the request.
-     *
      * @return array<string, \Illuminate\Contracts\Validation\Rule|array|string>
      */
     public function rules(): array
     {
         return [
-            'email' => ['required', 'string', 'email'],
+            'email'    => ['required', 'string', 'email'],
             'password' => ['required', 'string'],
         ];
     }
 
     /**
-     * Attempt to authenticate the request's credentials.
+     * Intenta autenticar exigiendo active = 1 en la consulta de credenciales
+     * y aplicando el mismo mensaje genérico ante correo inexistente, clave errónea o cuenta inactiva.
      *
      * @throws \Illuminate\Validation\ValidationException
      */
@@ -41,11 +42,27 @@ class LoginRequest extends FormRequest
     {
         $this->ensureIsNotRateLimited();
 
-        if (! Auth::attempt($this->only('email', 'password'), $this->boolean('remember'))) {
+        $credentials = [
+            'email'    => $this->input('email'),
+            'password' => $this->input('password'),
+            'active'   => 1,
+        ];
+
+        if (! Auth::attempt($credentials, $this->boolean('remember'))) {
             RateLimiter::hit($this->throttleKey());
 
             throw ValidationException::withMessages([
-                'email' => trans('auth.failed'),
+                'email' => self::MENSAJE_CREDENCIALES_INVALIDAS,
+            ]);
+        }
+
+        // Defensa adicional por si el proveedor personalizado omitiera el atributo `active`
+        if (! (bool) Auth::user()?->active) {
+            Auth::logout();
+            RateLimiter::hit($this->throttleKey());
+
+            throw ValidationException::withMessages([
+                'email' => self::MENSAJE_CREDENCIALES_INVALIDAS,
             ]);
         }
 
@@ -53,8 +70,6 @@ class LoginRequest extends FormRequest
     }
 
     /**
-     * Ensure the login request is not rate limited.
-     *
      * @throws \Illuminate\Validation\ValidationException
      */
     public function ensureIsNotRateLimited(): void
@@ -75,11 +90,8 @@ class LoginRequest extends FormRequest
         ]);
     }
 
-    /**
-     * Get the rate limiting throttle key for the request.
-     */
     public function throttleKey(): string
     {
-        return Str::transliterate(Str::lower($this->string('email')).'|'.$this->ip());
+        return Str::transliterate(Str::lower($this->string('email')) . '|' . $this->ip());
     }
 }

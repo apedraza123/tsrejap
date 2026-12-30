@@ -253,10 +253,19 @@ async function cargarRequisitosPorServicio(servicioId) {
             const id = `req_${req.id}`;
             const label = document.createElement("label");
             label.classList.add("checkbox-item");
-            label.innerHTML = `
-                <input type="checkbox" class="req-checkbox" data-id="${req.id}" id="${id}"> 
-                <span>${req.nombre}</span>
-            `;
+
+            const chk = document.createElement("input");
+            chk.type = "checkbox";
+            chk.className = "req-checkbox";
+            chk.dataset.id = String(req.id);
+            chk.id = id;
+
+            const span = document.createElement("span");
+            span.textContent = req.nombre ?? "";
+
+            label.appendChild(chk);
+            label.appendChild(document.createTextNode(" "));
+            label.appendChild(span);
             list.appendChild(label);
         });
 
@@ -307,10 +316,17 @@ document.addEventListener("DOMContentLoaded", () => {
         const nombreCat = selectedOption.text.split('(')[0].trim();
 
         if (sigla !== 'G') {
+            const nombreSeguro = nombreCat
+                .replace(/&/g, "&amp;")
+                .replace(/</g, "&lt;")
+                .replace(/>/g, "&gt;")
+                .replace(/"/g, "&quot;")
+                .replace(/'/g, "&#039;");
+
             Swal.fire({
                 title: "¡ADVERTENCIA DE SEGURIDAD!",
                 html: `
-                    <p style="color: #dc2626; font-weight: bold;">Ha seleccionado: ${nombreCat}</p>
+                    <p style="color: #dc2626; font-weight: bold;">Ha seleccionado: ${nombreSeguro}</p>
                     <p>Debe presentar documento original que acredite esta condición.</p>
                     <ul style="text-align: left; font-size: 0.9em;">
                         <li>Si no lo presenta, su ficha será <b>ANULADA</b>.</li>

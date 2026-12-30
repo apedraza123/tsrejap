@@ -20,14 +20,14 @@ class FeriadoController extends Controller
 
     public function store(Request $request)
     {
-        $request->validate([
+        $validated = $request->validate([
             'fecha' => 'required|date',
             'nombre' => 'required|string|max:255',
             'recurrente' => 'boolean',
             'region' => 'nullable|string|max:100',
         ]);
-        Feriado::create($request->all());
-        return redirect()->route('feriados.index')->with('success', 'Feriado registrado.');
+        Feriado::create($validated);
+        return redirect()->route('admin.feriados.index')->with('success', 'Feriado registrado.');
     }
 
     public function edit(Feriado $feriado)
@@ -37,20 +37,20 @@ class FeriadoController extends Controller
 
     public function update(Request $request, Feriado $feriado)
     {
-        $request->validate([
+        $validated = $request->validate([
             'fecha' => 'required|date',
             'nombre' => 'required|string|max:255',
             'recurrente' => 'boolean',
             'region' => 'nullable|string|max:100',
         ]);
-        $feriado->update($request->all());
-        return redirect()->route('feriados.index')->with('success', 'Feriado actualizado.');
+        $feriado->update($validated);
+        return redirect()->route('admin.feriados.index')->with('success', 'Feriado actualizado.');
     }
 
     public function destroy(Feriado $feriado)
     {
         $feriado->delete();
-        return redirect()->route('feriados.index')->with('success', 'Feriado eliminado.');
+        return redirect()->route('admin.feriados.index')->with('success', 'Feriado eliminado.');
     }
 
     // Consulta rápida para saber si una fecha es feriado (puede usarse vía AJAX si quieres)

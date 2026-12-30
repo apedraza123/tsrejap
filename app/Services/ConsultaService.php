@@ -2,54 +2,73 @@
 
 namespace App\Services;
 
-use App\Models\Persona;
 use App\Models\Ficha;
+use App\Models\Persona;
+use Illuminate\Support\Facades\URL;
 
 class ConsultaService
 {
+    /**
+     * Alias de compatibilidad para Admin\ConsultaController.
+     */
+    public function buscarPorCI(string $ci, ?string $ci_ext = null): array
+    {
+        return $this->buscarPorDocumento($ci, $ci_ext);
+    }
+
     public function buscarPorDocumento(string $documento, ?string $ci_ext = null): array
     {
-        // 1. Limpieza extrema: Quitamos espacios intermedios y pasamos a mayúsculas
         $documentoLimpiado = str_replace(' ', '', strtoupper(trim($documento)));
-        
-        // 2. Búsqueda tolerante: Comparamos limpiando también la BD
-        //  Añadimos 'with(tipoDocumento)' para traer el nombre (Pasaporte, CI, etc.)
-        $q = Persona::with('tipoDocumento')->whereRaw("REPLACE(UPPER(ci), ' ', '') = ?", [$documentoLimpiado]);
 
-        if (!empty($ci_ext)) {
+        $q = Persona::with('tipoDocumento')
+            ->whereRaw("REPLACE(UPPER(ci), ' ', '') = ?", [$documentoLimpiado]);
+
+        if (! empty($ci_ext)) {
             $extLimpiada = str_replace(' ', '', strtoupper(trim($ci_ext)));
             $q->whereRaw("REPLACE(UPPER(COALESCE(ci_ext,'')), ' ', '') = ?", [$extLimpiada]);
         }
 
         $persona = $q->first();
 
-        if (!$persona) {
+        if (! $persona) {
             return [
                 'success' => false,
                 'message' => 'No se encontró ninguna reserva con el documento proporcionado.',
             ];
         }
 
-        // 3. Buscar la ficha más reciente de esa persona
         $ficha = Ficha::with(['servicio', 'estado', 'tipoPersona'])
             ->where('persona_id', $persona->id)
             ->orderBy('created_at', 'desc')
             ->first();
 
-        if (!$ficha) {
+        if (! $ficha) {
             return [
                 'success' => false,
                 'message' => 'El documento existe, pero no tiene ninguna ficha registrada.',
             ];
         }
 
-        $estado         = optional($ficha->estado)->nombre ?? 'Pendiente';
-        $servicioNombre = optional($ficha->servicio)->nombre ?? '';
-
-        $sigla = $ficha->tipoPersona->sigla ?? $ficha->tipo_persona ?? 'G';
+        $estado              = optional($ficha->estado)->nombre ?? 'Pendiente';
+        $servicioNombre      = optional($ficha->servicio)->nombre ?? '';
+        $sigla               = $ficha->tipoPersona->sigla ?? $ficha->tipo_persona ?? 'G';
         $numeroFichaCompleto = $ficha->codigo_completo ?? ($sigla . '-' . $ficha->numero_ficha);
+        $fechaStr            = optional($ficha->fecha_reserva)->format('Y-m-d');
 
-        // 4. Retornar los datos limpios para el JSON
+        $pdfUrl = mb_strtolower(trim($estado), 'UTF-8') === 'pendiente'
+            ? URL::temporarySignedRoute(
+                'reserva.pdf',
+                now()->addMinutes(30),
+                [
+                    'ficha'  => $ficha->id,
+                    'ci'     => $persona->ci,
+                    'numero' => $numeroFichaCompleto,
+                    'fecha'  => $fechaStr,
+                ]
+            )
+            : null;
+
+        // No se exponen IDs internos, codigo_apostilla ni verify_code en el payload público
         return [
             'success' => true,
             'persona' => [
@@ -58,17 +77,13 @@ class ConsultaService
                 'apellido_materno' => $persona->apellido_materno,
                 'ci'               => $persona->ci,
                 'ci_ext'           => $persona->ci_ext,
-                
-                // Traemos la sigla desde la base de datos
                 'tipo_documento'   => $persona->tipoDocumento->sigla ?? 'CI',
             ],
             'ficha' => [
-                'id'               => $ficha->id,
-                'numero_ficha'     => $numeroFichaCompleto, 
-                'fecha_reserva'    => $ficha->fecha_reserva,
-                'servicio'         => $servicioNombre,
-                'codigo_apostilla' => $ficha->codigo_apostilla,
-                'verify_code'      => $ficha->verify_code,
+                'numero_ficha'  => $numeroFichaCompleto,
+                'fecha_reserva' => $fechaStr,
+                'servicio'      => $servicioNombre,
+                'pdf_url'       => $pdfUrl,
             ],
             'estado' => $estado,
         ];

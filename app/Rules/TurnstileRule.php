@@ -12,52 +12,60 @@ use Illuminate\Support\Facades\Log;
 class TurnstileRule implements ValidationRule
 {
     /**
-     * Run the validation rule.
+     * Valida el token de Cloudflare Turnstile en modo estricto (fail-closed).
+     * Cualquier ausencia de token, clave secreta faltante, timeout o error HTTP rechaza la solicitud.
      *
      * @param  \Closure(string): \Illuminate\Translation\PotentiallyTranslatedString  $fail
      */
     public function validate(string $attribute, mixed $value, Closure $fail): void
     {
-        if (empty($value)) {
+        if (! is_string($value) || trim($value) === '') {
             $fail('Debe completar el desafío de seguridad.');
             return;
         }
 
+        $secret = config('services.turnstile.secret');
+        if (! is_string($secret) || trim($secret) === '') {
+            Log::critical('Cloudflare Turnstile secret no configurado (services.turnstile.secret). Bloqueando solicitud en modo fail-closed.');
+            $fail('No fue posible validar el desafío de seguridad en este momento.');
+            return;
+        }
+
         try {
-            // Petición con Timeout defensivo de 5 segundos
-            $response = Http::timeout(5)
+            $response = Http::connectTimeout(3)
+                ->timeout(5)
                 ->asForm()
                 ->post('https://challenges.cloudflare.com/turnstile/v0/siteverify', [
-                    'secret'   => config('services.turnstile.secret'),
-                    'response' => $value,
+                    'secret'   => trim($secret),
+                    'response' => trim($value),
                     'remoteip' => request()->ip(),
                 ]);
 
-            // 1. Validar que la API de Cloudflare respondió correctamente (HTTP 200)
-            if (!$response->successful()) {
-                Log::error('Fallo en la comunicación con la API de Cloudflare Turnstile.', [
+            if (! $response->successful()) {
+                Log::error('Fallo HTTP al verificar Cloudflare Turnstile.', [
                     'status' => $response->status(),
-                    'body'   => $response->body(),
                 ]);
-                
+
                 $fail('No fue posible validar el desafío de seguridad en este momento.');
                 return;
             }
 
-            // 2. Validar que el desafío fue superado exitosamente
-            if (!$response->json('success')) {
-                Log::warning('Intento bloqueado por Turnstile.', [
+            if ($response->json('success') !== true) {
+                Log::warning('Solicitud rechazada por Cloudflare Turnstile.', [
                     'ip'          => request()->ip(),
-                    'error_codes' => $response->json('error-codes')
+                    'error_codes' => $response->json('error-codes'),
                 ]);
-                
-                $fail('El desafío de seguridad falló. Por favor, recarga la página e intenta nuevamente.');
+
+                $fail('El desafío de seguridad expiró o no es válido. Recargue la página e intente nuevamente.');
+                return;
             }
-            
         } catch (\Throwable $e) {
-            Log::error('Error de excepción con Cloudflare Turnstile: ' . $e->getMessage());
-            
-            $fail('No pudimos verificar la seguridad de la petición en este momento. Inténtelo de nuevo.');
+            Log::error('Excepción o timeout comunicando con Cloudflare Turnstile.', [
+                'exception' => $e::class,
+                'message'   => $e->getMessage(),
+            ]);
+
+            $fail('No pudimos verificar la seguridad de la solicitud en este momento. Inténtelo nuevamente.');
         }
     }
 }

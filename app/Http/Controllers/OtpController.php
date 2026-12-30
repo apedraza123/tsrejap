@@ -4,13 +4,17 @@ declare(strict_types=1);
 
 namespace App\Http\Controllers;
 
-use App\Http\Controllers\Controller;
 use App\Http\Requests\StoreOtpRequest;
+use App\Models\EstadoPreReserva;
 use App\Models\PreReserva;
+use App\Services\ReenviarOtpService;
 use App\Services\ValidarOtpService;
+use Carbon\Carbon;
 use Illuminate\Database\Eloquent\ModelNotFoundException;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Facades\URL;
 use Illuminate\Validation\ValidationException;
 use Illuminate\View\View;
 use Throwable;
@@ -19,6 +23,7 @@ class OtpController extends Controller
 {
     public function __construct(
         protected ValidarOtpService $validarOtpService,
+        protected ReenviarOtpService $reenviarOtpService,
     ) {}
 
     /**
@@ -26,17 +31,14 @@ class OtpController extends Controller
      */
     public function mostrar(string $uuid): View|RedirectResponse
     {
-        // Solo permitimos abrir la vista si la pre-reserva sigue PENDIENTE
-        $preReserva = PreReserva::with(['servicio', 'estado'])
+        $preReserva = PreReserva::with(['servicio:id,nombre', 'estado:id,codigo,nombre'])
             ->where('uuid', $uuid)
             ->whereHas('estado', function ($query) {
-    $query->where('codigo', 'PENDIENTE_OTP');
+                $query->where('codigo', EstadoPreReserva::PENDIENTE_OTP);
             })
             ->firstOrFail();
 
-        // Lógica de expiración delegada al modelo
         if ($preReserva->estaExpirada()) {
-            
             $preReserva->marcarComoExpirada();
 
             return redirect()
@@ -45,88 +47,97 @@ class OtpController extends Controller
         }
 
         return view('otp.otp', compact('preReserva'));
-    
-        }
+    }
 
     /**
-     * Valida el código OTP ingresado por el ciudadano.
+     * Valida el código OTP ingresado por el ciudadano y genera URL firmada temporal del PDF.
      */
-  public function verificar(
-    StoreOtpRequest $request,
-    string $uuid
-): RedirectResponse {
-
-    try {
-
-   
-
-        $resultado = $this->validarOtpService->validar(
-            $uuid,
-            $request->validated()['codigo']
-        );
-
-        if ($resultado['status'] !== 'ok') {
-            return back()
-                ->withErrors([
-                    'otp' => $resultado['message']
-                ])
-                ->withInput();
-        }
-
-$pdfUrl = route('reserva.pdf', [
-    'ci'               => $resultado['ci'],
-    'numero'           => $resultado['numeroFicha'],
-    'fecha'            => \Carbon\Carbon::parse($resultado['fecha'])->format('Y-m-d'),
-    'servicio'         => $resultado['servicio'],
-    'codigo_apostilla' => $resultado['ficha']->codigo_apostilla ?? null,
-]);
-
-
-return redirect()->route('reserva.index')->with([
-    'success'      => 'La reserva fue creada correctamente.',
-    'numeroFicha'  => $resultado['numeroFicha'],
-    'servicio'     => $resultado['servicio'],
-    'fecha'        => $resultado['fecha']->format('Y-m-d'),
-    'ci'           => $resultado['ci'],
-    'pdf_url'      => $pdfUrl,
-]);
-
-    } catch (ValidationException $e) {
-
-        return back()
-            ->withErrors($e->errors())
-            ->withInput();
-
-    } catch (ModelNotFoundException $e) {
-
-        return redirect()
-            ->route('reserva.index')
-            ->with(
-                'error',
-                'La pre-reserva no existe o ya no está disponible.'
+    public function verificar(StoreOtpRequest $request, string $uuid): RedirectResponse
+    {
+        try {
+            $resultado = $this->validarOtpService->validar(
+                $uuid,
+                $request->validated()['codigo']
             );
 
-    } catch (Throwable $e) {
+            if (($resultado['status'] ?? 'error') !== 'ok') {
+                return back()
+                    ->withErrors(['codigo' => $resultado['message'] ?? 'No fue posible validar el código.'])
+                    ->withInput();
+            }
 
-        report($e);
+            $fechaReservaStr = Carbon::parse($resultado['fecha'])->format('Y-m-d');
 
-        logger()->error('Error verificando OTP', [
-            'uuid'    => $uuid,
-            'message' => $e->getMessage(),
-        ]);
+            $pdfUrl = URL::temporarySignedRoute(
+                'reserva.pdf',
+                now()->addMinutes(30),
+                [
+                    'ficha'  => $resultado['ficha']->id,
+                    'ci'     => $resultado['ci'],
+                    'numero' => $resultado['numeroFicha'],
+                    'fecha'  => $fechaReservaStr,
+                ]
+            );
 
-        return back()->with(
-            'error',
-            'Ocurrió un error inesperado. Intente nuevamente.'
-        );
+            return redirect()->route('reserva.index')->with([
+                'success'     => 'La reserva fue creada correctamente.',
+                'numeroFicha' => $resultado['numeroFicha'],
+                'servicio'    => $resultado['servicio'],
+                'fecha'       => $fechaReservaStr,
+                'ci'          => $resultado['ci'],
+                'pdf_url'     => $pdfUrl,
+            ]);
+        } catch (ValidationException $e) {
+            return back()
+                ->withErrors($e->errors())
+                ->withInput();
+        } catch (ModelNotFoundException $e) {
+            return redirect()
+                ->route('reserva.index')
+                ->with('error', 'La pre-reserva no existe o ya no está disponible.');
+        } catch (Throwable $e) {
+            Log::error('Error inesperado verificando OTP', [
+                'uuid'      => $uuid,
+                'exception' => $e::class,
+                'message'   => $e->getMessage(),
+            ]);
+
+            return back()->with(
+                'error',
+                'Ocurrió un error inesperado al procesar la verificación. Intente nuevamente.'
+            );
+        }
     }
-}
 
     /**
-     * Reenvía un nuevo código OTP al correo del ciudadano.
+     * Reenvía un nuevo código OTP al correo del ciudadano respetando cooldown y vigencia.
      */
-    public function reenviar(Request $request, string $uuid)
+    public function reenviar(Request $request, string $uuid): RedirectResponse
     {
-        // TODO: Implementar ReenviarOtpService
+        try {
+            $this->reenviarOtpService->reenviar($uuid);
+
+            return back()->with(
+                'success',
+                'Se ha enviado un nuevo código de verificación a su correo electrónico.'
+            );
+        } catch (ValidationException $e) {
+            return back()->withErrors($e->errors());
+        } catch (ModelNotFoundException $e) {
+            return redirect()
+                ->route('reserva.index')
+                ->with('error', 'La pre-reserva no existe o ya no está disponible.');
+        } catch (Throwable $e) {
+            Log::error('Error inesperado reenviando OTP', [
+                'uuid'      => $uuid,
+                'exception' => $e::class,
+                'message'   => $e->getMessage(),
+            ]);
+
+            return back()->with(
+                'error',
+                'No fue posible reenviar el código en este momento. Intente nuevamente.'
+            );
+        }
     }
 }

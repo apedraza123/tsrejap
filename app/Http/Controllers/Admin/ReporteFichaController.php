@@ -11,6 +11,7 @@ use App\Models\User;
 use App\Models\Ficha;
 use App\Support\CsvExporter;
 use Barryvdh\DomPDF\Facade\Pdf;
+use Illuminate\Support\Facades\Log;
 use App\Models\TipoPersona; // Aseguramos la importación dinámica
 
 class ReporteFichaController extends Controller
@@ -114,22 +115,28 @@ class ReporteFichaController extends Controller
                     $documentoCompleto = ($r->persona?->tipoDocumento?->sigla ?? 'CI') . ' ' . ($r->persona?->ci ?? 'S/N');
 
                     return [
-                        $r->fecha_reserva ? $r->fecha_reserva->format('d/m/Y') : $r->created_at->format('d/m/Y'),
-                        '="' . $r->codigo_completo . '"', 
-                        optional($r->servicio)->nombre ?? 'N/A',
-                        mb_strtoupper(optional($r->estado)->nombre ?? 'N/A'),
-                        '="' . $documentoCompleto . '"', // Imprimimos la sigla y el número
-                        trim(($r->persona->nombre ?? '') . ' ' . ($r->persona->apellido_paterno ?? '')),
-                        $espera,
-                        $r->atendido_en ? $r->atendido_en->format('H:i') : 'N/A',
+                        $safe($r->fecha_reserva ? $r->fecha_reserva->format('d/m/Y') : $r->created_at->format('d/m/Y')),
+                        $safe($r->codigo_completo),
+                        $safe(optional($r->servicio)->nombre ?? 'N/A'),
+                        $safe(mb_strtoupper(optional($r->estado)->nombre ?? 'N/A')),
+                        $safe($documentoCompleto),
+                        $safe(trim(($r->persona->nombre ?? '') . ' ' . ($r->persona->apellido_paterno ?? ''))),
+                        $safe($espera),
+                        $safe($r->atendido_en ? $r->atendido_en->format('H:i') : 'N/A'),
                     ];
                 };
             });
 
-            // Cambiamos el título de la columna 'CI' a 'Documento'
             return CsvExporter::stream($rows, ['Fecha', 'Ficha', 'Servicio', 'Estado', 'Documento', 'Nombre', 'Espera', 'Hora Atenc.'], 'productividad_operador.csv', ';');
-        } catch (\Exception $e) {
-            return response()->json(['error' => $e->getMessage()], 500);
+        } catch (\Throwable $e) {
+            Log::error('Error en ReporteFichaController@exportCsvOperador', [
+                'exception' => $e::class,
+                'message'   => $e->getMessage(),
+            ]);
+
+            return $request->expectsJson()
+                ? response()->json(['ok' => false, 'message' => 'No fue posible exportar el archivo CSV.'], 500)
+                : back()->with('error', 'No fue posible exportar el archivo CSV.');
         }
     }
 
@@ -198,22 +205,28 @@ class ReporteFichaController extends Controller
                     $documentoCompleto = ($r->persona?->tipoDocumento?->sigla ?? 'CI') . ' ' . ($r->persona?->ci ?? 'S/N');
 
                     return [
-                        optional($r->fecha_reserva)->format('d/m/Y'),
-                        '="' . $r->codigo_completo . '"', 
-                        $r->servicio->nombre ?? 'N/A',
-                        mb_strtoupper($r->estado->nombre ?? 'N/A'),
-                        '="' . $documentoCompleto . '"', // Sigla + Número
-                        trim(($r->persona->nombre ?? '') . ' ' . ($r->persona->apellido_paterno ?? '')),
-                        $r->atendidoPor->name ?? 'SIN ASIGNAR',
-                        $r->atendido_en ? $r->atendido_en->format('H:i') : '--:--',
+                        $safe(optional($r->fecha_reserva)->format('d/m/Y')),
+                        $safe($r->codigo_completo),
+                        $safe($r->servicio->nombre ?? 'N/A'),
+                        $safe(mb_strtoupper($r->estado->nombre ?? 'N/A')),
+                        $safe($documentoCompleto),
+                        $safe(trim(($r->persona->nombre ?? '') . ' ' . ($r->persona->apellido_paterno ?? ''))),
+                        $safe($r->atendidoPor->name ?? 'SIN ASIGNAR'),
+                        $safe($r->atendido_en ? $r->atendido_en->format('H:i') : '--:--'),
                     ];
                 };
             });
 
-            // Cambiamos el título a 'Documento'
             return CsvExporter::stream($rows, ['Fecha', 'Ficha', 'Servicio', 'Estado', 'Documento', 'Nombre', 'Operador', 'Hora'], 'reporte_admin.csv', ';');
-        } catch (\Exception $e) {
-            return response()->json(['error' => $e->getMessage()], 500);
+        } catch (\Throwable $e) {
+            Log::error('Error en ReporteFichaController@exportCsvAdmin', [
+                'exception' => $e::class,
+                'message'   => $e->getMessage(),
+            ]);
+
+            return $request->expectsJson()
+                ? response()->json(['ok' => false, 'message' => 'No fue posible exportar el reporte CSV.'], 500)
+                : back()->with('error', 'No fue posible exportar el reporte CSV.');
         }
     }
     public function exportPdfAdmin(Request $request)

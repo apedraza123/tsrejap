@@ -77,8 +77,8 @@
       
       <a id="btnDescargarPdf" 
          href="#" 
-         data-pdf-base="{{ route('reserva.pdf') }}" 
          target="_blank" 
+         rel="noopener"
          class="btn-consultar" 
          style="display:none; background:#16a34a; color:#fff; text-decoration: none; text-align: center;">
         ⬇️ Descargar Ticket PDF

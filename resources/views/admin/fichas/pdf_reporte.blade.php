@@ -36,7 +36,8 @@
             text-transform: uppercase;
             border: 1px solid #003d80;
         }
-        td { padding: 8px 5px; border: 1px solid #e2e8f0; vertical-align: middle; }
+        /* Se agregó word-wrap para que los correos largos no rompan la tabla */
+        td { padding: 8px 5px; border: 1px solid #e2e8f0; vertical-align: middle; word-wrap: break-word; }
         
         /* Colores de Estado */
         .badge { 
@@ -83,13 +84,14 @@
     <table>
         <thead>
             <tr>
-                <th style="width: 10%;">Fecha</th>
-                <th style="width: 10%;"># Ficha</th>
-                <th style="width: 16%;">Servicio</th>
-                <th style="width: 12%;">Estado</th>
+                <th style="width: 8%;">Fecha</th>
+                <th style="width: 8%;"># Ficha</th>
+                <th style="width: 14%;">Servicio</th>
+                <th style="width: 10%;">Estado</th>
                 <th style="width: 12%;">Documento</th>
-                <th style="width: 30%;">Nombre del Ciudadano</th>
-                <th style="width: 10%;">Hora</th>
+                <th style="width: 22%;">Nombre del Ciudadano</th>
+                <th style="width: 18%;">Correo Electrónico</th>
+                <th style="width: 8%;">Hora</th>
             </tr>
         </thead>
         <tbody>
@@ -97,9 +99,11 @@
             <tr class="{{ $index % 2 == 0 ? 'row-even' : 'row-odd' }}">
                 <td class="text-center">{{ optional($f->fecha_reserva)->format('d/m/Y') ?? 'S/F' }}</td>
                 
-                {{-- REGLA DE ORO: Color de ficha dinámico desde la DB --}}
-                <td class="text-center font-bold" style="color: {{ $f->tipoPersona->color_badge ?? '#004a99' }};">
-                    {{ $f->codigo_completo }}
+                {{-- AQUÍ ESTÁ EL CAMBIO: Número de ficha oscuro, grande y súper negrita --}}
+                <td class="text-center">
+                    <span style="color: #111827; font-weight: 900; font-size: 11px;">
+                        {{ $f->codigo_completo }}
+                    </span>
                 </td>
 
                 <td>{{ $f->servicio->nombre ?? 'N/A' }}</td>
@@ -113,9 +117,18 @@
                     <span class="badge {{ $clase }}">{{ $f->estado->nombre ?? 'Pendiente' }}</span>
                 </td>
                <td><strong>{{ $f->persona->tipoDocumento->sigla ?? 'CI' }}:</strong> {{ $f->persona->ci ?? 'S/N' }}{{ $f->persona->ci_ext ? ' - '.$f->persona->ci_ext : '' }}</td>
-                <td style="font-size: 9px;">
-                    {{ trim(($f->persona->nombre ?? '').' '.($f->persona->apellido_paterno ?? '').' '.($f->persona->apellido_materno ?? '')) }}
+               
+               <td style="font-size: 9px;">
+                    <strong>
+                        {{ trim(($f->persona->nombre ?? '').' '.($f->persona->apellido_paterno ?? '').' '.($f->persona->apellido_materno ?? '')) }}
+                    </strong>
+                </td>               
+                
+                {{-- NUEVA COLUMNA DE CORREO --}}
+                <td style="font-size: 8px; color: #475569;">
+                    {{ $f->persona->email ?? 'Sin correo registrado' }}
                 </td>
+
                 <td class="text-center font-bold">{{ $f->atendido_en ? $f->atendido_en->format('H:i') : '--:--' }}</td>
             </tr>
             @endforeach

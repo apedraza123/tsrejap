@@ -1,7 +1,7 @@
 @extends('layouts.app')
 
 @section('content')
-<div class="container">
+<div class="public-container">
   @if(session('error'))
     <div class="alert alert-danger" style="text-align:center; margin-top:15px;">
       {{ session('error') }}
@@ -86,7 +86,7 @@
     </div>
   </div>
 
-  <div class="logo-section" style="text-align: center; margin-top: 30px;">
+  <div class="logo-section">
     <img src="{{ asset('img/LogoSegundo.png') }}" alt="Logo Institucional" style="max-width: 200px; opacity: 0.8;">
   </div>
 </div>

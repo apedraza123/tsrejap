@@ -124,6 +124,7 @@
         <col class="col-num">
         <col class="col-nombre">
         <col class="col-ci">
+        <col class="col-email">
         <col class="col-servicio">
         <col class="col-estado">
         <col class="col-atendido">
@@ -137,6 +138,7 @@
           <th>#</th>
           <th>Nombre</th>
           <th>CI</th>
+          <th>Correo</th>
           <th>Servicio</th>
           <th>Estado</th>
           <th>Atendido por</th>
@@ -165,12 +167,21 @@
               {{ $f->persona->apellido_materno ?? '' }}
             </td>
             <td>
-              {{ $f->persona->ci ?? '' }}
-              @if($f->persona?->ci_ext) - {{ $f->persona->ci_ext }} @endif
+                {{ $f->persona->ci ?? '' }}
+                @if($f->persona?->ci_ext)
+                    - {{ $f->persona->ci_ext }}
+                @endif
             </td>
-            <td>{{ $f->servicio->nombre ?? '' }}</td>
+
             <td>
-              <span class="badge-estado {{ ($f->estado->nombre ?? '') === 'Atendido'
+                {{ $f->persona->email ?? '—' }}
+            </td>
+
+            <td>
+                {{ $f->servicio->nombre ?? '' }}
+            </td>
+            <td>
+                <span class="badge-estado {{ ($f->estado->nombre ?? '') === 'Atendido'
                     ? 'atendido'
                     : (mb_strtolower($f->estado->nombre ?? '', 'UTF-8')) }}">
                 {{ $f->estado->nombre ?? 'Pendiente' }}
@@ -215,7 +226,7 @@
             </td>
           </tr>
         @empty
-          <tr><td colspan="10">Sin resultados.</td></tr>
+          <tr><td colspan="11">Sin resultados.</td></tr>
         @endforelse
       </tbody>
     </table>

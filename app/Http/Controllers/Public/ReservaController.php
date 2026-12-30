@@ -22,6 +22,7 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use Barryvdh\DomPDF\Facade\Pdf;
 use Carbon\Carbon;
+use App\Exceptions\CorreoNoCoincideException;
 
 class ReservaController extends Controller
 {
@@ -115,7 +116,8 @@ class ReservaController extends Controller
         } catch (
             PreReservaExistenteException|
             CupoNoDisponibleException|
-            UsuarioBloqueoTemporalException $e
+            UsuarioBloqueoTemporalException|
+            CorreoNoCoincideException $e
         ) {
             return back()
                 ->withInput()
@@ -130,7 +132,10 @@ class ReservaController extends Controller
 
             return back()
                 ->withInput()
-                ->with('error', 'Ocurrió un error inesperado. Por favor, inténtelo de nuevo.');
+                ->with(
+                'error',
+                'Ocurrió un inconveniente al procesar su solicitud. Por favor, inténtelo nuevamente. Si el problema persiste, comuníquese con la oficina correspondiente.'
+                );
         }
     }
 
@@ -244,15 +249,15 @@ class ReservaController extends Controller
         return back()->with('success', 'Actualizado correctamente.');
     }
 
-    public function exportPDF(Request $request)
-    {
-        $request->validate([
-            'ci'               => ['required', 'string', 'regex:/^[A-Za-z0-9\-\s]+$/', 'max:30'],
-            'numero'           => ['required'], 
-            'fecha'            => ['required', 'date'],
-            'servicio'         => ['nullable', 'string'],
-            'codigo_apostilla' => ['nullable', 'string'],
-        ]);
+   public function exportPDF(Request $request)
+{
+       $request->validate([
+        'ci'               => ['required', 'string', 'regex:/^[A-Za-z0-9\-\s]+$/', 'max:30'],
+        'numero'           => ['required'],
+        'fecha'            => ['required', 'date'],
+        'servicio'         => ['nullable', 'string'],
+        'codigo_apostilla' => ['nullable', 'string'],
+    ]);
 
         $ciLimpio = $request->ci;
         if (str_contains($ciLimpio, '-')) {
@@ -262,19 +267,42 @@ class ReservaController extends Controller
             $ciLimpio = trim($ciLimpio);
         }
 
-        $persona = Persona::with('tipoDocumento')->where('ci', $ciLimpio)->first();
-        if (!$persona) return back()->with('error', 'No se encontró el registro de la persona.');
+       $soloNumero = preg_replace('/[^0-9]/', '', $request->numero);
 
-        $soloNumero = preg_replace('/[^0-9]/', '', $request->numero);
+        $ficha = Ficha::with([
+            'persona.tipoDocumento',
+            'servicio',
+            'tipoPersona'
+        ])
+        ->whereDate('fecha_reserva', $request->fecha)
+        ->where('numero_ficha', $soloNumero)
+        ->latest('id')
+        ->first();
+        
+        if (!$ficha) {
+            return back()->with('error', 'Ficha no localizada para la fecha indicada.');
+        }
 
-        $ficha = Ficha::with(['servicio', 'tipoPersona'])
-            ->where('persona_id', $persona->id)
-            ->whereDate('fecha_reserva', $request->fecha)
-            ->where('numero_ficha', $soloNumero)
-            ->latest('id')
-            ->first();
+        $persona = $ficha->persona;
 
-        if (!$ficha) return back()->with('error', 'Ficha no localizada para la fecha indicada.');
+            if (!$persona) {
+                return back()->with(
+                    'error',
+                    'La ficha no tiene una persona asociada.'
+                );
+            }
+
+            if (
+                strcasecmp(
+                    trim($persona->ci),
+                    $ciLimpio
+                ) !== 0
+            ) {
+                return back()->with(
+                    'error',
+                    'La información proporcionada no corresponde a la ficha solicitada.'
+                );
+            }
 
         $dt = Carbon::parse($request->fecha)->locale('es');
         $fechaBonita = ucfirst($dt->isoFormat('dddd')) . ', ' . $dt->isoFormat('DD [de] MMMM [de] YYYY');
@@ -286,6 +314,7 @@ class ReservaController extends Controller
             'numeroFicha'      => $codigoFichaFinal, 
             'servicio'         => $ficha->servicio->nombre ?? $request->servicio,
             'fecha'            => $fechaBonita,
+            'hora_atencion' => $ficha->hora_atencion,
             'nombre_completo'  => trim("{$persona->nombre} {$persona->apellido_paterno} {$persona->apellido_materno}"),
             'tipo_documento'   => $persona->tipoDocumento ? $persona->tipoDocumento->nombre : 'CI', 
             'ci'               => $persona->ci . ($persona->ci_ext ? " - {$persona->ci_ext}" : ""),

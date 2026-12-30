@@ -56,6 +56,13 @@
       <h3>Requisitos</h3>
       <div class="muted">Gestión de requisitos por servicio</div>
     </a>
+    
+   {{-- Auditoría OTP --}}
+    <a href="{{ route('admin.otp_auditoria.index') }}" class="card" style="border-left: 4px solid #f59e0b;">
+        <h3>Auditoría OTP</h3>
+        <div class="muted">Rastreo de códigos y validaciones</div>
+    </a>
+
   </section>
 </div>
 @endsection

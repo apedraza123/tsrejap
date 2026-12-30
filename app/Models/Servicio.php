@@ -2,8 +2,12 @@
 
 namespace App\Models;
 
+use App\Services\DayPolicy;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\Relations\BelongsToMany;
+use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Support\Str;
 
 class Servicio extends Model
@@ -11,70 +15,90 @@ class Servicio extends Model
     use HasFactory;
 
     /**
-     * IDs de servicios del sistema.
+     * ID histórico de Apostillado (mantenido por compatibilidad con Fase 4 pendiente).
      */
     public const ID_APOSTILLADO = 1;
 
-    // Campos que se pueden asignar masivamente
+    protected $table = 'servicios';
+
     protected $fillable = [
         'nombre',
         'codigo',
         'activo',
         'descripcion',
+        'requiere_codigo_externo',
+        'vigencia_codigo_horas',
+        'hora_limite_codigo',
+        'codigo_min_len',
+        'codigo_max_len',
+        'minutos_por_ficha',
+        'dias_entrega',
     ];
 
-    // =======================================================
-    // Lógica de Generación de Código (boot)
-    // =======================================================
-    
+    protected $casts = [
+        'activo'                  => 'boolean',
+        'requiere_codigo_externo' => 'boolean',
+        'vigencia_codigo_horas'   => 'integer',
+        'codigo_min_len'          => 'integer',
+        'codigo_max_len'          => 'integer',
+        'minutos_por_ficha'       => 'integer',
+        'dias_entrega'            => 'integer',
+    ];
+
     protected static function boot()
     {
         parent::boot();
 
         static::creating(function ($servicio) {
-            // Genera el código automáticamente si no ha sido proporcionado
             if (empty($servicio->codigo)) {
-                $codigo_base = Str::slug($servicio->nombre, '_');
-                // Esto genera un código único como "nombre_del_servicio_RANDOMSTRING"
-                $servicio->codigo = strtoupper($codigo_base . '_' . Str::random(6));
+                $codigoBase = Str::slug($servicio->nombre, '_');
+                $servicio->codigo = strtoupper($codigoBase . '_' . Str::random(6));
             }
         });
+
+        static::saved(fn () => DayPolicy::flushCache());
+        static::deleted(fn () => DayPolicy::flushCache());
     }
 
-    // =======================================================
-    // RELACIONES
-    // =======================================================
-
-    /**
-     * Relación Muchos a Muchos con Requisito (SOLUCIÓN al error sync())
-     * Esta relación requiere una tabla pivote (ej: servicio_requisito).
-     */
-    public function requisitos()
+    public function requisitos(): BelongsToMany
     {
-        // Usamos belongsToMany para usar la tabla pivote y el método sync()
         return $this->belongsToMany(Requisito::class, 'servicio_requisito')->withTimestamps();
     }
 
-    // Relación con Ficha (ejemplo de otra relación muchos a muchos)
-    public function fichas()
+    /**
+     * Relación corregida: un servicio/procedimiento tiene muchas fichas.
+     */
+    public function fichas(): HasMany
     {
-        return $this->belongsToMany(Ficha::class, 'ficha_requisito')
-                    ->withPivot('cumplido')
-                    ->withTimestamps();
+        return $this->hasMany(Ficha::class, 'servicio_id');
     }
 
-    // =======================================================
-    // MÉTODOS DE ESTADO
-    // =======================================================
+    public function preReservas(): HasMany
+    {
+        return $this->hasMany(PreReserva::class, 'servicio_id');
+    }
 
-    // Método para desactivar el servicio
-    public function deactivate()
+    public function capacidades(): HasMany
+    {
+        return $this->hasMany(Capacidad::class, 'procedimiento_id');
+    }
+
+    public function bloqueos(): HasMany
+    {
+        return $this->hasMany(Bloqueo::class, 'procedimiento_id');
+    }
+
+    public function scopeActivos(Builder $query): Builder
+    {
+        return $query->where('activo', true);
+    }
+
+    public function deactivate(): void
     {
         $this->update(['activo' => false]);
     }
 
-    // Método para activar el servicio
-    public function activate()
+    public function activate(): void
     {
         $this->update(['activo' => true]);
     }

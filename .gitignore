@@ -6,8 +6,14 @@
 /storage/*.key
 /vendor
 .env
-.env.backup
-.env.production
+.env.*
+!.env.example
+*copia.env
+*.sql
+/database/schema_actual.sql
+*.tmp
+*.bak
+*BK.js
 .phpunit.result.cache
 Homestead.json
 Homestead.yaml

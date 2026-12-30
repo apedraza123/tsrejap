@@ -22,8 +22,6 @@ main {
     display: block;
 }
 
-
-
 .menu-links a {
     color: white;
     text-decoration: none;
@@ -39,19 +37,8 @@ main {
     border-bottom: 2px solid #00f23d;
 }
 
-/* Contenedor */
-.public-container  {
-    display: flex;
-    justify-content: space-between;
-    align-items: center;
-    background: white;
-    max-width: 1000px;
-    margin: 30px auto;
-    padding: 30px;
-    box-shadow: 0 0 10px rgba(0,0,0,0.1);
-    gap: 50px;
-}
-.container1 {
+/* Contenedores Públicos */
+.public-container, .container1 {
     display: flex;
     justify-content: space-between;
     align-items: center;
@@ -117,7 +104,7 @@ main {
 .logo-section img {
     max-width: 220px;
     height: auto;
-    margin-top: 20px; /* Ajustable si aún está más alto */
+    margin-top: 20px;
 }
 
 /* Footer */
@@ -156,50 +143,7 @@ h2 {
     margin-bottom: 20px;
 }
 
-.checkbox-group {
-    display: flex;
-    flex-direction: column;
-    gap: 12px;
-    width: 100%;
-    max-width: 300px; /* Ajusta el ancho del bloque */
-}
-
-/*.checkbox-item {
-    display: flex;
-    justify-content: space-between;
-    align-items: center;
-    font-size: 16px;
-    font-weight: bold;
-    padding: 5px 10px;
-    background: #f9f9f9;
-    border-radius: 5px;
-}*/
-.grid-form {
-    display: flex;
-    flex-direction: column; /* Ahora apila los elementos verticalmente */
-    gap: 15px;
-    margin-top: 15px;
-}
-/* Ajuste para el contenedor de requisitos */
-.checkbox-group {
-    display: flex;
-    flex-direction: column;
-    gap: 10px;
-    margin-top: 10px;
-}
-
-/*.checkbox-item {
-    display: flex;
-    justify-content: space-between;  Texto a la izquierda y checkbox a la derecha
-    align-items: center;
-    background: #f9f9f9;
-    padding: 8px 12px;
-    border-radius: 4px;
-    border: 1px solid #ddd;
-    font-size: 16px;
-    font-weight: bold;
-}*/
-
+/* Grillas y Checkboxes */
 .grid-form {
     display: grid;
     grid-template-columns: repeat(2, 1fr);
@@ -213,18 +157,9 @@ h2 {
     gap: 10px;
     width: 100%;
     max-width: 400px;
+    margin-top: 10px;
 }
 
-/*.checkbox-item {
-    display: flex;
-    justify-content: space-between;
-    align-items: center;
-    padding: 8px;
-    background: #f9f9f9;
-    border: 1px solid #ccc;
-    border-radius: 4px;
-}
-*/
 .btn-container {
     text-align: center;
     margin-top: 20px;
@@ -234,6 +169,7 @@ h2 {
     background: #999;
     cursor: not-allowed;
 }
+
 .ci-container {
     display: flex;
     gap: 8px;
@@ -246,78 +182,59 @@ h2 {
     border-radius: 4px;
 }
 
-#ci {
-    flex: 3;
-}
-
-#ci_ext {
-    flex: 1;
-    display: none; /* Oculto por defecto */
-}
+#ci { flex: 3; }
+#ci_ext { flex: 1; display: none; }
 
 .info-text {
     color: #555;
     font-size: 13px;
 }
 
-/* Grid de dos columnas */
-    .checkbox-grid {
-        display: grid;
-        grid-template-columns: repeat(2, 1fr);
-        gap: 10px 20px; /* Espacio vertical y horizontal */
-    }
-    
-    /* Estilo para cada item de checkbox */
-    /*.checkbox-item {
-        display: flex;
-        align-items: center;
-        gap: 8px;
-    }*/
-    
-    /* Estilo para los checkboxes más pequeños */
-    .req-checkbox {
-        width: 16px;
-        height: 16px;
-        min-width: 16px;
-        min-height: 16px;
-    }
-    
-    /* Estilo para las etiquetas */
-    /*.checkbox-item span {
-        font-size: 10px;
-    }*/
+/* Grid de Requisitos */
+.checkbox-grid {
+    display: grid;
+    grid-template-columns: repeat(2, 1fr);
+    gap: 10px 20px;
+}
 
-    /* Requisitos: alineación perfecta y área clicable amplia */
+.req-checkbox {
+    width: 16px;
+    height: 16px;
+    min-width: 16px;
+    min-height: 16px;
+}
+
 #lista-requisitos.checkbox-grid {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(260px, 1fr));
-  gap: 12px 20px;
+    display: grid;
+    grid-template-columns: repeat(2, minmax(260px, 1fr));
+    gap: 12px 20px;
 }
 
 #lista-requisitos .checkbox-item {
-  display: grid !important;                 /* asegura que no herede un flex previo */
-  grid-template-columns: 20px 1fr;          /* col 1: checkbox / col 2: texto */
-  align-items: start;                       /* alinea arriba si el texto ocupa 2 líneas */
-  gap: 10px;
-  padding: 8px 12px;
-  background: #f9f9f9;
-  border: 1px solid #ddd;
-  border-radius: 6px;
-  cursor: pointer;                          /* todo el bloque es clicable */
+    display: grid !important;
+    grid-template-columns: 20px 1fr;
+    align-items: start;
+    gap: 10px;
+    padding: 8px 12px;
+    background: #f9f9f9;
+    border: 1px solid #ddd;
+    border-radius: 6px;
+    cursor: pointer;
 }
 
 #lista-requisitos .checkbox-item input.req-checkbox {
-  width: 16px; height: 16px; min-width: 16px; min-height: 16px;
-  margin-top: 2px;                          /* pequeño ajuste visual */
+    width: 16px; height: 16px; min-width: 16px; min-height: 16px;
+    margin-top: 2px;
 }
 
 #lista-requisitos .checkbox-item span {
-  font-size: 14px;                          /* legible */
-  line-height: 1.25;
-  font-weight: 600;                         /* similar a “bold” */
-  white-space: normal;                      /* permite saltos de línea */
+    font-size: 14px;
+    line-height: 1.25;
+    font-weight: 600;
+    white-space: normal;
 }
 
+/* Botones de sesión */
 .btn-logout {
     background-color: #c0392b;
     color: white;
@@ -330,85 +247,73 @@ h2 {
     background-color: #e74c3c;
 }
 
-/* Estilo para el título */
+/* Estilos de Tablas Públicas */
 .titulo-tabla {
-    font-size: 1.25rem; /* text-xl */
-    font-weight: 700; /* font-bold */
-    margin-bottom: 0.5rem; /* mb-2 */
-    color: #1f2937; /* gray-800 */
+    font-size: 1.25rem;
+    font-weight: 700;
+    margin-bottom: 0.5rem;
+    color: #1f2937;
 }
 
-/* Estilo para la tabla */
 .tabla-fichas {
     width: 100%;
     border-collapse: collapse;
     margin-top: 0;
 }
 
-
-
-/* Estilos para el título */
-/* Contenedor principal - asegura el flujo vertical */
 .contenedor-principal {
     display: block;
     width: 100%;
 }
 
-/* Título de la sección - fuerza salto de línea */
 .titulo-seccion-tabla {
     display: block;
     width: 100%;
     font-size: 1.25rem;
     font-weight: bold;
     margin-bottom: 0.5rem;
-    clear: both; /* Asegura que no haya elementos flotantes a los lados */
+    clear: both;
 }
 
-/* Contenedor de la tabla */
 .contenedor-tabla-scroll {
     display: block;
     width: 100%;
     overflow-x: auto;
-    clear: both; /* Fuerza posición debajo del título */
+    clear: both;
 }
 
-/* Estilos para la tabla optimizada */
 .tabla-datos {
     width: 100% !important;
-    table-layout: fixed; /* Fuerza a las columnas a respetar el ancho */
+    table-layout: fixed;
     border-collapse: collapse;
     margin-top: 0;
-    /* Quitamos el min-width de 600px para que no empuje hacia afuera */
-    word-wrap: break-word; 
+    word-wrap: break-word;
+    background: #fff;
+    font-size: 13px;
 }
 
-/* Reset de estilos flotantes */
 .tabla-datos, .titulo-seccion-tabla, .contenedor-tabla-scroll {
     float: none;
     display: block;
 }
 
-/* Estilos para celdas */
-.tabla-fichas th,
-.tabla-fichas td {
-    padding: 0.5rem 1rem; /* py-2 px-4 */
-    border: 1px solid #e5e7eb; /* border-gray-200 */
+.tabla-fichas th, .tabla-fichas td {
+    padding: 0.5rem 1rem;
+    border: 1px solid #e5e7eb;
     text-align: left;
     vertical-align: top;
 }
 
-/* Estilo para el encabezado */
 .tabla-fichas th {
-    background-color: #f3f4f6; /* bg-gray-100 */
+    background-color: #f3f4f6;
     font-weight: 600;
 }
 
-/* Efecto hover para filas */
 .tabla-fichas tbody tr:hover {
-    background-color: #f9fafb; /* bg-gray-50 */
+    background-color: #f9fafb;
 }
 
-/* Badges para estados */
+/* Badges y Enlaces */
 .badge-estado {
     display: inline-block;
     padding: 0.25rem 0.5rem;
@@ -418,454 +323,350 @@ h2 {
 }
 
 .badge-estado.atendido {
-    background-color: #d1fae5; /* bg-green-100 */
-    color: #065f46; /* text-green-800 */
+    background-color: #dcfce7;
+    color: #166534;
+    border: 1px solid #22c55e;
+    font-weight: bold;
 }
 
 .badge-estado.pendiente {
-    background-color: #fef3c7; /* bg-yellow-100 */
-    color: #92400e; /* text-yellow-800 */
+    background-color: #fef3c7;
+    color: #92400e;
 }
 
-/* Estilo para enlace Ver */
 .enlace-ver {
-    color: #2563eb; /* text-blue-600 */
+    color: #2563eb;
     text-decoration: underline;
 }
-
 .enlace-ver:hover {
-    color: #1e40af; /* text-blue-800 */
+    color: #1e40af;
     text-decoration: none;
 }
 
-/* Mensaje cuando no hay registros */
 .mensaje-sin-registros {
-    color: #6b7280; /* text-gray-500 */
+    color: #6b7280;
     margin-top: 0;
 }
 
 .req { color:#d00; margin-left:4px; font-weight:700; }
-  .req-note { display:block; margin-top:6px; color:#6b7280; font-size:.9rem; }
+.req-note { display:block; margin-top:6px; color:#6b7280; font-size:.9rem; }
 
+/* Menú Principal */
 .main-menu {
-  background: #000;
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  padding: 12px 20px;
+    background: #000;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    padding: 12px 20px;
 }
 
 .menu-links { display:flex; gap:25px; }
 
 .menu-right {
-  display: flex;
-  align-items: center;
-  gap: 20px;   /* ~2 cm visuales aprox en tu escala; ajusta a gusto */
+    display: flex;
+    align-items: center;
+    gap: 20px;
 }
 
 .user-text {
-  color: #fff;
-  font-weight: 600;
-  white-space: nowrap;
+    color: #fff;
+    font-weight: 600;
+    white-space: nowrap;
 }
 
-/* anula cualquier resto que te empuje el botón */
 .menu-logout { margin-left: 0 !important; }
 
-/*esto es para el administrador*/
-/* Arreglo para la paginación Tailwind sin Tailwind */
+/* Paginación y Filtros */
 nav[role="navigation"] svg {
-  width: 16px;
-  height: 16px;
-  display: inline-block;
-  vertical-align: middle;
+    width: 16px;
+    height: 16px;
+    display: inline-block;
+    vertical-align: middle;
 }
 
-/* Opcional: oculta el texto "solo para lectores de pantalla" */
 .sr-only {
-  position: absolute;
-  width: 1px;
-  height: 1px;
-  padding: 0;
-  margin: -1px;
-  overflow: hidden;
-  clip: rect(0,0,0,0);
-  white-space: nowrap;
-  border: 0;
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    padding: 0;
+    margin: -1px;
+    overflow: hidden;
+    clip: rect(0,0,0,0);
+    white-space: nowrap;
+    border: 0;
 }
 
-/*Boton de busqueda operador*/
-  .filtro-bar{
+.filtro-bar {
     display:flex; gap:10px; align-items:center; justify-content:center;
     margin: 4px 0 10px;
-  }
-  .filtro-input{
+}
+.filtro-input {
     max-width: 260px; width: 100%;
     padding: 8px 10px; font-size: 14px; line-height: 1.2;
     border: 1px solid #ccc; border-radius: 4px;
-  }
-  .descayuda{ font-size:12px; color:#666; text-align:center; margin:-4px 0 12px; }
+}
+.descayuda { font-size:12px; color:#666; text-align:center; margin:-4px 0 12px; }
 
-  .badge-estado.atendido {
-    background-color: #dcfce7; /* Verde claro de fondo */
-    color: #166534;           /* Verde oscuro para el texto */
-    border: 1px solid #22c55e;
-    font-weight: bold;
-}
+.paginacion-container nav svg { width: 20px; }
+.paginacion-container .flex.justify-between.flex-1 { display: none; }
 
-/* Ajuste para que los botones de página se vean elegantes */
-.paginacion-container nav svg {
-    width: 20px; /* Evita que las flechas de Laravel se vean gigantes */
-}
-.paginacion-container .flex.justify-between.flex-1 {
-    display: none; /* Oculta el texto extra en móviles para limpieza visual */
-}
-  /* 1) Por defecto, los botones NO son de ancho completo */
-/* tu botón “chico” */
-.btnReFil{
-  display: inline-flex !important;
-  width: auto !important;
-  align-items: center;
-  justify-content: center;
-  padding: 10px 14px;
-}
-.btn btn-danger
-
-/* contenedor de los dos botones */
-.acciones-filtro{
-  display: flex;
-  gap: 10px;
-  align-items: center;
-  flex-wrap: wrap;
+.btnReFil {
+    display: inline-flex !important;
+    width: auto !important;
+    align-items: center;
+    justify-content: center;
+    padding: 10px 14px;
 }
 
-/* colores (opcional) */
+.acciones-filtro {
+    display: flex;
+    gap: 10px;
+    align-items: center;
+    flex-wrap: wrap;
+}
+
 .btnReFil:first-child { background:#2563eb; color:#fff; }
 .btnReFil + .btnReFil { background:#16a34a; color:#fff; }
 
-/*botones DE FILTROS*/
-/* === FILTROS: CI + CÓDIGO (alineado al píxel) === */
+/* Filtros Grid */
+:root { --field-h: 44px; }
 
-/* Altura única para todos los campos de filtros */
-:root{
-  --field-h: 44px;
+.filtro-duo {
+    display: grid;
+    grid-template-columns: minmax(180px, 1fr) 22ch;
+    gap: 8px;
+    align-items: center;
 }
 
-/* Contenedor de los dos inputs en GRID:
-   - 1ª col: CI (crece)
-   - 2ª col: Código (ancho fijo por caracteres)
-*/
-.filtro-duo{
-  display: grid;
-  grid-template-columns: minmax(180px, 1fr) 22ch;
-  gap: 8px;
-  align-items: center; /* centra verticalmente ambos controles */
+.control, .filtro-duo .inp {
+    height: var(--field-h);
+    padding: 10px 12px;
+    border: 1px solid #e5e7eb;
+    border-radius: 8px;
+    font: 16px/20px Arial, sans-serif;
+    box-sizing: border-box;
+    -webkit-appearance: none;
+    appearance: none;
+    width: 100%;
+    max-width: 100%; 
+    height: 38px;
+    font-size: 14px;
 }
 
-/* MISMAS métricas para .control y .inp dentro del dúo */
-.control,
-.filtro-duo .inp{
-  height: var(--field-h);
-  padding: 10px 12px;
-  border: 1px solid #e5e7eb;
-  border-radius: 8px;
-  font: 16px/20px Arial, sans-serif; /* fija line-height */
-  box-sizing: border-box;
-  -webkit-appearance: none;
-  appearance: none;
-  width: 100%;
-}
+.filtro-duo .inp-ci { min-width: 0; }
+.filtro-duo .inp-verify { text-transform: uppercase; max-width: 22ch; }
+.control::placeholder, .filtro-duo .inp::placeholder { line-height: 20px; opacity: .7; }
 
-/* Comportamiento de cada input */
-.filtro-duo .inp-ci{ /* CI ocupa la 1ª columna y crece */
-  min-width: 0;      /* evita desbordes y wraps raros */
-}
-
-.filtro-duo .inp-verify{ /* Código con ancho fijo por caracteres */
-  text-transform: uppercase;
-  max-width: 22ch;
-}
-
-/* Placeholders coherentes (evita “saltos ópticos”) */
-.control::placeholder,
-.filtro-duo .inp::placeholder{
-  line-height: 20px;
-  opacity: .7;
-}
-
-/* Grid general de filtros: todos “apoyados” abajo */
-/* ===== FILTROS: Diseño Compacto y Elegante ===== */
 .filtro-grid {
     display: grid;
-    /* Cambiamos de 6 columnas a 4 para que no se estiren tanto */
     grid-template-columns: repeat(4, 1fr); 
-    gap: 15px 20px; /* Espacio vertical y horizontal */
+    gap: 15px 20px;
     align-items: end;
     margin-bottom: 20px;
 }
 
-/* Forzamos que el campo de CI/Código ocupe 2 columnas abajo para que no se apriete */
-.filtro-grid > div:last-child {
-    grid-column: span 2;
+.filtro-grid > div:last-child { grid-column: span 2; }
+.filtro-grid label { font-size: 13px; margin-bottom: 5px; color: #4b5563; }
+
+.control:focus {
+    outline: none;
+    box-shadow: 0 0 0 3px rgba(37, 99, 235, .15);
+    border-color:#93c5fd;
 }
 
-/* Ajuste para que los inputs no sean infinitos */
-.control, .filtro-duo .inp {
-    max-width: 100%; 
-    height: 38px; /* Un poco más bajo para que sea más fino */
-    font-size: 14px;
+.control[disabled] {
+    background:#f9fafb;
+    color:#6b7280;
+    opacity:1;
 }
 
-.filtro-grid label {
-    font-size: 13px;
-    margin-bottom: 5px;
-    color: #4b5563;
-}
-
-/* Estado focus igual que ya tenías */
-.control:focus{
-  outline: none;
-  box-shadow: 0 0 0 3px rgba(37, 99, 235, .15);
-  border-color:#93c5fd;
-}
-
-/* Disabled coherente */
-.control[disabled]{
-  background:#f9fafb;
-  color:#6b7280;
-  opacity:1;
-}
-
-/* En móvil: se apilan limpio (cada uno a 100%) */
-/* En móvil: sí permitimos que se apilen */
-/*Tabla de datos*/
-/* ===== Tabla alineada y centrada ===== */
-.tabla-datos {
-    width: 100% !important;
-    border-collapse: collapse;
-    table-layout: fixed; /* OBLIGATORIO: Fuerza a las celdas a respetar el ancho asignado */
-    background: #fff;
-    font-size: 13px; /* Reducimos un poco la letra para ganar espacio */
-}
-
-/* Anchos milimétricos por columna (Suman 100%) */
-.tabla-datos col.col-fecha    { width: 9%; }
-.tabla-datos col.col-num      { width: 6%; }
-.tabla-datos col.col-nombre   { width: 20%; }
-.tabla-datos col.col-ci       { width: 11%; }
-.tabla-datos col.col-servicio { width: 12%; }
-.tabla-datos col.col-estado   { width: 9%; }
-.tabla-datos col.col-atendido { width: 14%; }
-.tabla-datos col.col-codigo   { width: 13%; }
+/* Configuraciones de Tabla Específicas */
+.tabla-datos col.col-fecha { width: 8%; }
+.tabla-datos col.col-num { width: 6%; }
+.tabla-datos col.col-nombre { width: 18%; }
+.tabla-datos col.col-ci { width: 10%; }
+.tabla-datos col.col-email { width: 18%; }
+.tabla-datos col.col-servicio { width: 10%; }
+.tabla-datos col.col-estado { width: 8%; }
+.tabla-datos col.col-atendido { width: 10%; }
+.tabla-datos col.col-codigo-apostilla { width: 6%; }
+.tabla-datos col.col-codigo { width: 10%; }
 .tabla-datos col.col-acciones { width: 6%; }
 
-/* Ajuste de celdas */
-.tabla-datos th,
-.tabla-datos td {
-    padding: 8px 4px !important; /* Padding reducido para ganar espacio lateral */
+.tabla-datos th, .tabla-datos td {
+    padding: 8px 4px !important;
     border: 1px solid #e5e7eb;
-    white-space: nowrap; /* Evita que el texto salte de línea y estire la fila */
+    white-space: nowrap;
     overflow: hidden;
-    text-overflow: ellipsis; /* Si el nombre es muy largo, pone "..." */
+    text-overflow: ellipsis;
     vertical-align: middle;
 }
-/* Encabezados */
+
 .tabla-datos thead th {
     background: #f3f4f6;
     font-weight: 700;
     text-align: center;
     text-transform: uppercase;
-    font-size: 11px; /* Títulos más pequeños para que no empujen */
+    font-size: 11px;
 }
 
-/* Alineación por tipo de dato (Mantén tus nth-child) */
-.tabla-datos td:nth-child(1), /* Fecha */
-.tabla-datos td:nth-child(3), /* Nombre */
-.tabla-datos td:nth-child(4), /* CI */
-.tabla-datos td:nth-child(5)  /* Servicio */ { 
-    text-align: left; 
-}
+.tabla-datos td:nth-child(1), .tabla-datos td:nth-child(3), .tabla-datos td:nth-child(4), .tabla-datos td:nth-child(5) { text-align: left; }
+.tabla-datos td:nth-child(2), .tabla-datos td:nth-child(6), .tabla-datos td:nth-child(7), .tabla-datos td:nth-child(8), .tabla-datos td:nth-child(9) { text-align: center; }
 
-.tabla-datos td:nth-child(2), /* # */
-.tabla-datos td:nth-child(6), /* Estado */
-.tabla-datos td:nth-child(7), /* Atendido por */
-.tabla-datos td:nth-child(8), /* Código verificación */
-.tabla-datos td:nth-child(9)  /* Acciones */ { 
-    text-align: center; 
-}
-
-/* REFUERZO: Esto evita que los nombres largos estiren la tabla */
-.tabla-datos td:nth-child(3), /* Columna de Nombre */
-.tabla-datos td:nth-child(7)  /* Columna de Atendido por */ {
+.tabla-datos td:nth-child(3), .tabla-datos td:nth-child(7) {
     white-space: nowrap;
     overflow: hidden;
-    text-overflow: ellipsis; /* Pone los "..." automáticamente */
-}
-/* Acciones: evita que el botón rompa la fila */
-.cell-acciones a{ display:inline-block; min-width:64px; }
-
-/* Hover sutil y zebra opcional */
-.tabla-datos tbody tr:hover{ background:#f9fafb; }
-.tabla-datos tbody tr:nth-child(odd){ background:#fcfcfc; }
-
-/* Encabezado fijo al hacer scroll horizontal (si quieres) */
-.contenedor-tabla-scroll{ overflow-x:auto; }
-.tabla-datos thead th{ position:sticky; top:0; z-index:1; }
-
-.btn-ir-panel{
-  margin-left: 12px;
-  padding: 6px 10px;
-  border-radius: 6px;
-  background: #1f6feb;
-  color: #fff !important;
-  text-decoration: none;
-  font-weight: 600;
-  font-size: 14px;
-  display: inline-block;
-}
-.btn-ir-panel:hover{ opacity:.9; }
-
-
-/* Responsive */
-@media (max-width: 768px) {
-    .container {
-        flex-direction: column;
-        text-align: center;
-    }
-    .logo-section img {
-        margin-top: 20px;
-        width: 200px;
-    }
-    .main-menu {
-         display: flex;
-    justify-content: space-between;
-    align-items: center;
-    background-color: black;
-    padding: 10px;
-    }
-    #lista-requisitos.checkbox-grid {
-    grid-template-columns: 1fr;
-  }
-
- .filtro-duo{ flex-wrap:wrap; }
-  .filtro-duo .inp-verify{ flex:1 1 100%; max-width:100%; }
-.filtro-duo{
-    grid-template-columns: 1fr;
-  }
+    text-overflow: ellipsis;
 }
 
-/* ===== ESTILO PANEL DE ADMINISTRACIÓN ===== */
+.cell-acciones a { display:inline-block; min-width:64px; }
+.tabla-datos tbody tr:hover { background:#f9fafb; }
+.tabla-datos tbody tr:nth-child(odd) { background:#fcfcfc; }
 
-/* Contenedor del Admin (Ajuste para pantalla completa) */
+.contenedor-tabla-scroll { overflow-x:auto; }
+.tabla-datos thead th { position:sticky; top:0; z-index:1; }
+
+.btn-ir-panel {
+    margin-left: 12px;
+    padding: 6px 10px;
+    border-radius: 6px;
+    background: #1f6feb;
+    color: #fff !important;
+    text-decoration: none;
+    font-weight: 600;
+    font-size: 14px;
+    display: inline-block;
+}
+.btn-ir-panel:hover { opacity:.9; }
+
+/* =========================================
+   ESTILO PANEL DE ADMINISTRACIÓN (CORREGIDO)
+   ========================================= */
 .adm-container {
-    max-width: 98% !important; /* Ahora se estira a los bordes del monitor */
+    max-width: 98% !important; /* CORREGIDO EL ERROR TIPOGRÁFICO AQUÍ */
     margin: 20px auto;
     padding: 15px;
     background: #ffffff;
     border-radius: 10px;
     box-shadow: 0 10px 30px rgba(15, 23, 42, 0.12);
-    /* Ya no necesitaremos el scroll horizontal si la tabla encaja */
     overflow-x: hidden; 
 }
-/* Títulos */
-.h1 {
-  font-size: 26px;
-  font-weight: 700;
-  margin: 0 0 12px;
-  color: #111827; /* gris oscuro */
-}
 
-.h2 {
-  font-size: 18px;
-  font-weight: 600;
-  margin: 10px 0 18px;
-  color: #4b5563; /* gris medio */
-}
+.h1 { font-size: 26px; font-weight: 700; margin: 0 0 12px; color: #111827; }
+.h2 { font-size: 18px; font-weight: 600; margin: 10px 0 18px; color: #4b5563; }
+.adm-subtitle { font-size: 14px; color: #6b7280; margin-bottom: 20px; }
 
-/* Subtítulo opcional en el dashboard */
-.adm-subtitle {
-  font-size: 14px;
-  color: #6b7280;
-  margin-bottom: 20px;
-}
+.cards { display: grid; gap: 18px; }
+.cards-3 { grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); }
 
-/* Grid de tarjetas del dashboard */
-.cards {
-  display: grid;
-  gap: 18px;
-}
-
-.cards-3 {
-  grid-template-columns: repeat(auto-fit, minmax(230px, 1fr));
-}
-
-/* Tarjeta “card” reutilizable */
 .card {
-  background: #ffffff;
-  border-radius: 10px;
-  padding: 16px 18px;
-  border: 1px solid #e5e7eb;
-  box-shadow: 0 4px 10px rgba(15, 23, 42, 0.06);
-  transition: transform .15s ease, box-shadow .15s ease, border-color .15s ease;
+    background: #ffffff;
+    border-radius: 10px;
+    padding: 16px 18px;
+    border: 1px solid #e5e7eb;
+    box-shadow: 0 4px 10px rgba(15, 23, 42, 0.06);
+    transition: transform .15s ease, box-shadow .15s ease, border-color .15s ease;
+    text-decoration: none;
+    color: inherit;
+    display: block;
 }
 
-.card h3 {
-  margin: 0 0 6px;
-  font-size: 16px;
-  font-weight: 600;
-  color: #111827;
-}
+.card h3 { margin: 0 0 6px; font-size: 16px; font-weight: 600; color: #111827; }
+.card .muted { font-size: 13px; color: #6b7280; }
 
-.card .muted {
-  font-size: 13px;
-  color: #6b7280;
-}
-
-/* Efecto hover para las tarjetas */
 .card:hover {
-  transform: translateY(-2px);
-  box-shadow: 0 8px 20px rgba(15, 23, 42, 0.12);
-  border-color: #9ca3af;
+    transform: translateY(-2px);
+    box-shadow: 0 8px 20px rgba(15, 23, 42, 0.12);
+    border-color: #9ca3af;
 }
 
-/* Links dentro de las tarjetas del dashboard */
-.cards .card {
-  text-decoration: none;
-  color: inherit;
-}
+.admin-toolbar { text-align: center; margin-bottom: 20px; }
 
-/* Ajustes responsive */
-@media (max-width: 768px) {
-  .adm-container {
-    margin: 16px 10px;
-    padding: 18px 16px;
-  }
-}
-
-/* Estilos específicos para la tabla */
 table {
-  width: 100%; /* Asegura que la tabla ocupe todo el ancho disponible */
-  border-collapse: collapse; /* Asegura que no haya separación entre las celdas */
+    width: 100%;
+    border-collapse: collapse;
 }
 
 th, td {
-  padding: 10px;
-  text-align: left;
-  border-bottom: 1px solid #e5e7eb;
+    padding: 10px;
+    text-align: left;
+    border-bottom: 1px solid #e5e7eb;
 }
 
-/* Agregar desplazamiento horizontal a la tabla */
+/* =========================================
+   MEDIA QUERIES (MÓVILES) UNIFICADAS
+   ========================================= */
 @media (max-width: 768px) {
-  .adm-container {
-    padding: 10px; /* Ajuste para pantallas más pequeñas */
-  }
-  table {
-    overflow-x: auto; /* Desplazamiento horizontal para tablas grandes */
-    display: block;
-  }
-}
-.admin-toolbar {
-    text-align: center;
-    margin-bottom: 20px;
-}
+    /* Públicos */
+    .public-container, .container1 {
+        display: flex;
+        flex-direction: column;
+        align-items: stretch;
+        width: 100%;
+        max-width: 100%;
+        margin: 0;
+        padding: 15px;
+        gap: 20px;
+        box-sizing: border-box;
+    }
 
+    .form-section, .form-section form { width: 100%; }
+    .form-group input, .form-group select, .form-group textarea { width: 100%; box-sizing: border-box; }
+    .btn-registrar, .btn-consultar { width: 100%; }
+
+    .main-menu {
+        display: flex;
+        flex-direction: column;
+        padding: 15px;
+        height: auto;
+    }
+
+    .menu-links {
+        display: flex;
+        flex-direction: column;
+        width: 100%;
+        gap: 10px;
+    }
+
+    .menu-links a { width: 100%; margin-right: 0; text-align: center; }
+
+    .menu-right {
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        width: 100%;
+        gap: 10px;
+        margin-top: 15px;
+    }
+
+    .logo-section {
+        order: -1;
+        width: 100%;
+        display: flex;
+        justify-content: center;
+        margin-bottom: 20px;
+    }
+
+    .logo-section img { width: 100%; max-width: 220px; height: auto; }
+
+    #lista-requisitos.checkbox-grid, .grid-form, .ci-container {
+        display: flex;
+        flex-direction: column;
+        width: 100%;
+    }
+
+    #ci_ext { margin-top: 10px; }
+
+    /* Admin y Tablas en móvil */
+    .adm-container {
+        margin: 16px 10px;
+        padding: 10px 16px;
+    }
+
+    table {
+        overflow-x: auto;
+        display: block;
+    }
+
+    html, body { overflow-x: hidden; }
+}

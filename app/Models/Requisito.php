@@ -1,29 +1,30 @@
 <?php
 
-use Illuminate\Database\Migrations\Migration;
-use Illuminate\Database\Schema\Blueprint;
-use Illuminate\Support\Facades\Schema;
+namespace App\Models;
 
-return new class extends Migration
+use Illuminate\Database\Eloquent\Factories\HasFactory;
+use Illuminate\Database\Eloquent\Model;
+
+class Requisito extends Model
 {
-    /**
-     * Run the migrations.
-     */
-    public function up(): void
+    use HasFactory;
+
+    protected $fillable = [
+        'nombre',
+        'activo',
+        'servicio_id',
+    ];
+
+    public function fichas()
     {
-        Schema::table('personas', function (Blueprint $table) {
-            $table->string('email')->nullable()->unique()->after('ci_ext');
-        });
+        return $this->belongsToMany(Ficha::class, 'ficha_requisito')
+                    ->withPivot('cumplido')
+                    ->withTimestamps();
     }
 
-    /**
-     * Reverse the migrations.
-     */
-    public function down(): void
+    public function servicios()
     {
-        Schema::table('personas', function (Blueprint $table) {
-            $table->dropUnique(['email']);
-            $table->dropColumn('email');
-        });
+        return $this->belongsToMany(Servicio::class, 'servicio_requisito')
+                    ->withTimestamps();
     }
-};
+}

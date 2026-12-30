@@ -7,147 +7,178 @@ namespace App\Services;
 use App\Contracts\ValidarOtpServiceInterface;
 use App\Models\Configuracion;
 use App\Models\EstadoPreReserva;
+use App\Models\OtpAuditoria;
 use App\Models\PreReserva;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Validation\ValidationException;
-use App\Services\ReservaService;
 
 class ValidarOtpService implements ValidarOtpServiceInterface
 {
     public function __construct(
-        protected ReservaService $reservaService
+        protected ReservaService $reservaService,
+        protected OtpAuditoriaService $otpAuditoriaService
     ) {}
 
     /**
-     * Valida el código OTP y, si es correcto,
-     * convierte la PreReserva en una Reserva definitiva.
+     * Valida el código OTP bajo bloqueo pesimista (FOR UPDATE) y convierte atómicamente
+     * la PreReserva en una Ficha definitiva.
+     *
+     * - Si falla la validación del OTP o expiró la pre-reserva, persiste el intento/bloqueo/auditoría
+     *   y lanza ValidationException.
+     * - Si el OTP es válido pero falla la conversión a Ficha, lanza la excepción DENTRO de la
+     *   transacción para forzar un ROLLBACK real (nunca deja una PreReserva huérfana en OTP_VALIDADO).
      *
      * @throws \Illuminate\Database\Eloquent\ModelNotFoundException
      * @throws \Illuminate\Validation\ValidationException
      */
     public function validar(string $uuid, string $codigoOtp): array
     {
-        $excepcionError = null;
+        $excepcionPrevia = null;
 
-        $resultado = DB::transaction(function () use ($uuid, $codigoOtp, &$excepcionError) {
-
+        $resultado = DB::transaction(function () use ($uuid, $codigoOtp, &$excepcionPrevia): array {
             $preReserva = PreReserva::with([
-                    'estado',
-                    'servicio',
-                    'tipoPersona'
-                ])
+                'estado',
+                'servicio',
+                'tipoPersona',
+                'sucursal',
+            ])
                 ->where('uuid', $uuid)
                 ->lockForUpdate()
                 ->firstOrFail();
 
-            $configuracion = Configuracion::firstOrFail();
+            $maxIntentosOtp = (int) config('reservas.otp.max_attempts', 5);
+            $ip             = request()->ip();
+            $userAgent      = request()->userAgent();
 
-            /*
-            |--------------------------------------------------------------------------
-            | Validación del Estado
-            |--------------------------------------------------------------------------
-            */
-
-            if (!$preReserva->estado->esPendienteOtp()) {
-
+            // 1. Validar que el estado permita verificación OTP
+            if (! $preReserva->estado->esPendienteOtp()) {
                 $mensaje = match ($preReserva->estado->codigo) {
-
-                    EstadoPreReserva::OTP_VALIDADO =>
-                        'Este código de seguridad ya fue validado anteriormente.',
-
-                    EstadoPreReserva::CONVERTIDA =>
-                        'La reserva ya fue confirmada.',
-
-                    EstadoPreReserva::EXPIRADA =>
-                        'La pre-reserva ha expirado.',
-
-                    EstadoPreReserva::CANCELADA =>
-                        'La pre-reserva fue cancelada.',
-
-                    EstadoPreReserva::BLOQUEADA_POR_SEGURIDAD =>
-                        'La pre-reserva se encuentra bloqueada por seguridad.',
-
-                    default =>
-                        'La pre-reserva no permite esta operación.',
+                    EstadoPreReserva::OTP_VALIDADO            => 'Este código de seguridad ya fue validado anteriormente.',
+                    EstadoPreReserva::CONVERTIDA              => 'La reserva ya fue confirmada.',
+                    EstadoPreReserva::EXPIRADA                => 'La pre-reserva ha expirado. Debe iniciar una nueva solicitud.',
+                    EstadoPreReserva::CANCELADA               => 'La pre-reserva fue cancelada.',
+                    EstadoPreReserva::BLOQUEADA_POR_SEGURIDAD => 'La pre-reserva se encuentra bloqueada por seguridad.',
+                    default                                   => 'La pre-reserva no permite esta operación.',
                 };
 
-                throw ValidationException::withMessages([
-                    'otp' => $mensaje
-                ]);
+                $this->otpAuditoriaService->registrar(
+                    $preReserva,
+                    OtpAuditoria::INVALIDO,
+                    "Intento de validación rechazado: {$mensaje}",
+                    $ip,
+                    $userAgent
+                );
+
+                $excepcionPrevia = $this->validationError($mensaje);
+                return [];
             }
 
-            /*
-            |--------------------------------------------------------------------------
-            | Validaciones temporales
-            |--------------------------------------------------------------------------
-            */
+            // 2. Validar expiración de la PreReserva completa (expires_at) antes de confirmar cupo
+            if ($preReserva->estaExpirada()) {
+                $preReserva->marcarComoExpirada();
 
+                $this->otpAuditoriaService->registrar(
+                    $preReserva,
+                    OtpAuditoria::EXPIRADO,
+                    'La pre-reserva ha expirado por límite de tiempo.',
+                    $ip,
+                    $userAgent
+                );
+
+                DayPolicy::flushCache($preReserva->sucursal_id, $preReserva->fecha?->toDateString());
+
+                $excepcionPrevia = $this->validationError(
+                    'La pre-reserva ha expirado. Debe iniciar una nueva solicitud.'
+                );
+                return [];
+            }
+
+            // 3. Validar bloqueo temporal por intentos fallidos
             if ($preReserva->otpBloqueado()) {
+                $this->otpAuditoriaService->registrar(
+                    $preReserva,
+                    OtpAuditoria::BLOQUEADO,
+                    'Intento de validación rechazado: la pre-reserva se encuentra bloqueada temporalmente.',
+                    $ip,
+                    $userAgent
+                );
 
-                throw ValidationException::withMessages([
-                    'otp' => 'Has superado el número máximo de intentos permitidos. Intenta nuevamente más tarde.',
-                ]);
+                $excepcionPrevia = $this->validationError(
+                    'Has superado el número máximo de intentos permitidos. Intenta nuevamente más tarde.'
+                );
+                return [];
             }
 
+            // 4. Validar expiración del código OTP (otp_expires_at)
             if ($preReserva->otpExpirado()) {
+                $this->otpAuditoriaService->registrar(
+                    $preReserva,
+                    OtpAuditoria::EXPIRADO,
+                    'El código OTP ha expirado.',
+                    $ip,
+                    $userAgent
+                );
 
-                throw ValidationException::withMessages([
-                    'otp' => 'El código OTP ha expirado. Debes solicitar uno nuevo.',
-                ]);
+                $excepcionPrevia = $this->validationError(
+                    'El código OTP ha expirado. Debes solicitar uno nuevo.'
+                );
+                return [];
             }
 
-            /*
-            |--------------------------------------------------------------------------
-            | Validación del código OTP
-            |--------------------------------------------------------------------------
-            */
-
-            if (!Hash::check($codigoOtp, $preReserva->otp_hash)) {
-
+            // 5. Verificar hash criptográfico del OTP
+            if (! Hash::check($codigoOtp, $preReserva->otp_hash)) {
                 $preReserva->increment('otp_attempts');
-
                 $preReserva->refresh();
 
-                if ($preReserva->otp_attempts >= $configuracion->max_intentos_otp) {
+                $this->otpAuditoriaService->registrar(
+                    $preReserva,
+                    OtpAuditoria::INVALIDO,
+                    'Código OTP incorrecto.',
+                    $ip,
+                    $userAgent
+                );
 
-                    $preReserva->update([
-                        'otp_locked_until' =>
-                            now()->addHours(
-                                $configuracion->horas_bloqueo_temporal
-                            ),
-                    ]);
+                if ($preReserva->otp_attempts >= $maxIntentosOtp) {
+                    $configuracion = Configuracion::first();
+                    $horasBloqueo  = (int) ($configuracion->horas_bloqueo_temporal ?? 24);
 
-                    $excepcionError = ValidationException::withMessages([
-                        'otp' =>
-                            'Has superado el número máximo de intentos permitidos. La solicitud ha sido bloqueada temporalmente.',
-                    ]);
+                    $estadoBloqueada = EstadoPreReserva::where(
+                        'codigo',
+                        EstadoPreReserva::BLOQUEADA_POR_SEGURIDAD
+                    )->first();
 
-                    return $preReserva;
+                    $preReserva->update(array_filter([
+                        'estado_id'        => $estadoBloqueada?->id,
+                        'otp_locked_until' => now()->addHours($horasBloqueo),
+                    ], fn ($v) => $v !== null));
+
+                    $this->otpAuditoriaService->registrar(
+                        $preReserva,
+                        OtpAuditoria::BLOQUEADO,
+                        'Pre-reserva bloqueada por exceder el número máximo de intentos permitidos.',
+                        $ip,
+                        $userAgent
+                    );
+
+                    DayPolicy::flushCache($preReserva->sucursal_id, $preReserva->fecha?->toDateString());
+
+                    $excepcionPrevia = $this->validationError(
+                        'Has superado el número máximo de intentos permitidos. La solicitud ha sido bloqueada por seguridad.'
+                    );
+                    return [];
                 }
 
-                $restantes =
-                    $configuracion->max_intentos_otp -
-                    $preReserva->otp_attempts;
+                $restantes = $maxIntentosOtp - $preReserva->otp_attempts;
 
-                $excepcionError = ValidationException::withMessages([
-                    'otp' =>
-                        "Código OTP incorrecto. Intentos restantes: {$restantes}.",
-                ]);
-
-                return $preReserva;
+                $excepcionPrevia = $this->validationError(
+                    "Código OTP incorrecto. Intentos restantes: {$restantes}."
+                );
+                return [];
             }
 
-            /*
-            |--------------------------------------------------------------------------
-            | OTP Correcto
-            |--------------------------------------------------------------------------
-            */
-
-            $estadoOtpValidado = EstadoPreReserva::where(
-                'codigo',
-                EstadoPreReserva::OTP_VALIDADO
-            )->firstOrFail();
+            // 6. OTP válido: conversión atómica con ROLLBACK REAL ante cualquier fallo
+            $estadoOtpValidado = EstadoPreReserva::where('codigo', EstadoPreReserva::OTP_VALIDADO)->firstOrFail();
 
             $preReserva->update([
                 'estado_id'        => $estadoOtpValidado->id,
@@ -155,53 +186,49 @@ class ValidarOtpService implements ValidarOtpServiceInterface
                 'otp_locked_until' => null,
             ]);
 
-            $preReserva = $preReserva->fresh([
-                'estado',
-                'servicio',
-                'tipoPersona'
-            ]);
-                        /*
-            |--------------------------------------------------------------------------
-            | Convertir la PreReserva en Reserva definitiva
-            |--------------------------------------------------------------------------
-            */
+            $preReserva = $preReserva->fresh(['estado', 'servicio', 'tipoPersona', 'sucursal']);
 
-           $resultado = $this->reservaService->convertirPreReserva($preReserva);
+            $resultadoConversion = $this->reservaService->convertirPreReserva($preReserva);
 
-            if ($resultado['status'] !== 'ok') {
-                throw ValidationException::withMessages([
-                    'otp' => $resultado['message']
-                ]);
+            if (($resultadoConversion['status'] ?? 'error') !== 'ok') {
+                // Lanzar dentro de DB::transaction() fuerza PDO::rollBack() (o ROLLBACK TO SAVEPOINT),
+                // revirtiendo OTP_VALIDADO y cualquier mutación parcial.
+                throw $this->validationError(
+                    $resultadoConversion['message'] ?? 'No fue posible confirmar la reserva.'
+                );
             }
 
-            /*
-            |--------------------------------------------------------------------------
-            | Cambiar estado a CONVERTIDA
-            |--------------------------------------------------------------------------
-            */
-
-            $estadoConvertida = EstadoPreReserva::where(
-                'codigo',
-                EstadoPreReserva::CONVERTIDA
-            )->firstOrFail();
+            $estadoConvertida = EstadoPreReserva::where('codigo', EstadoPreReserva::CONVERTIDA)->firstOrFail();
 
             $preReserva->update([
                 'estado_id' => $estadoConvertida->id,
             ]);
 
-            return $resultado;
+            $this->otpAuditoriaService->registrar(
+                $preReserva,
+                OtpAuditoria::VALIDO,
+                'Código OTP validado y pre-reserva convertida a ficha correctamente.',
+                $ip,
+                $userAgent
+            );
+
+            DayPolicy::flushCache($preReserva->sucursal_id, $preReserva->fecha?->toDateString());
+
+            return $resultadoConversion;
         });
 
-        /*
-        |--------------------------------------------------------------------------
-        | Si hubo error criptográfico, lo lanzamos después del COMMIT
-        |--------------------------------------------------------------------------
-        */
-
-        if ($excepcionError) {
-            throw $excepcionError;
+        if ($excepcionPrevia !== null) {
+            throw $excepcionPrevia;
         }
 
         return $resultado;
+    }
+
+    private function validationError(string $mensaje): ValidationException
+    {
+        return ValidationException::withMessages([
+            'codigo' => $mensaje,
+            'otp'    => $mensaje,
+        ]);
     }
 }

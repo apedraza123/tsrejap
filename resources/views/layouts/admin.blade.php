@@ -47,13 +47,6 @@
            title="Configuración General del Sistema">
           CONFIGURACIÓN
         </a>
-
-        <!-- === NUEVO ENLACE: CONFIGURACIÓN SMTP === -->
-        <a href="{{ route('admin.mail.index') }}"
-           class="{{ Route::is('admin.mail.*') ? 'active' : '' }}"
-           title="Configuración de Servidor de Correo SMTP">
-          SMTP
-        </a>
       </div>
 
      <div class="menu-right">

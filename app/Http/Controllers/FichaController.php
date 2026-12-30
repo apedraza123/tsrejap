@@ -46,15 +46,24 @@ class FichaController extends Controller
 
             // IMPORTANTE: Quitamos el uso de $safe() en Ficha y CI para usar la fórmula =" "
             return [
-                $fecha,
-                '="' . $fichaValor . '"', 
-                optional($r->servicio)->nombre,
-                optional($r->estado)->nombre,
-                '="' . $ci . '"', 
-                $nombre,
-                $r->atendidoPor?->name ?? '',
-                optional($r->atendido_en)->format('H:i'),
-            ];
+            $fecha,
+            '="' . $fichaValor . '"',
+            optional($r->servicio)->nombre,
+            optional($r->estado)->nombre,
+            '="' . $ci . '"',
+
+            $r->persona->email ?? '',
+
+            optional($r->created_at)->format('d/m/Y'),
+            optional($r->created_at)->format('H:i:s'),
+
+            $r->ip_address ?? '',
+            $r->created_from ?? '',
+
+            $nombre,
+            $r->atendidoPor?->name ?? '',
+            optional($r->atendido_en)->format('H:i'),
+        ];
         };
     });
 }
@@ -119,11 +128,25 @@ public function indexAdmin(Request $request)
         );
 
         return CsvExporter::stream(
-            $this->mapToCsvRows($rows),
-            ['Fecha','# Ficha','Servicio','Estado','CI','Nombre','Atendido por','Atendido en'],
-            'fichas.csv',
-            ';'   // <-- usa ; para Excel ES
-        );
+        $this->mapToCsvRows($rows),
+        [
+            'Fecha',
+            '# Ficha',
+            'Servicio',
+            'Estado',
+            'CI',
+            'Correo',
+            'Fecha creación',
+            'Hora creación',
+            'IP',
+            'Origen',
+            'Nombre',
+            'Atendido por',
+            'Atendido en'
+        ],
+        'fichas.csv',
+        ';'
+    );
     }
     /**
  * Exportar PDF para el Administrador respetando todos los filtros
@@ -131,7 +154,13 @@ public function indexAdmin(Request $request)
 public function exportPdfAdmin(Request $request)
 {
     // 1. Construir la consulta con los mismos filtros de la tabla
-    $query = Ficha::with(['servicio', 'estado', 'persona', 'atendidoPor'])
+    $query = Ficha::with([
+    'servicio',
+    'estado',
+    'persona.tipoDocumento',
+    'tipoPersona',
+    'atendidoPor'
+])
         ->when($request->fecha_desde, fn($q) => $q->whereDate('fecha_reserva', '>=', $request->fecha_desde))
         ->when($request->fecha_hasta, fn($q) => $q->whereDate('fecha_reserva', '<=', $request->fecha_hasta))
         ->when($request->estado_id, fn($q) => $q->where('estado_id', $request->estado_id))
@@ -194,7 +223,7 @@ public function exportPdfAdmin(Request $request)
         // 3. CONSULTA PRINCIPAL CON PAGINACIÓN Y SELECCIÓN DE COLUMNAS
         // Traemos solo lo necesario para que la memoria no sufra con 1,000 registros
         $query = Ficha::with([
-            'persona:id,nombre,apellido_paterno,apellido_materno,ci,ci_ext', 
+            'persona:id,nombre,apellido_paterno,apellido_materno,ci,ci_ext,email', 
             'estado:id,nombre', 
             'servicio:id,nombre',
             'operadorAsignado:id,name'
@@ -372,21 +401,44 @@ public function exportCsvOperador(Request $request)
                 $atendidoPor = $r->atendidoPor?->name ?? ($r->operadorAsignado?->name ?? 'SIN ASIGNAR');
 
                 return [
-                    $fecha,
-                    '="' . $fichaValor . '"', 
-                    optional($r->servicio)->nombre ?? 'N/A',
-                    mb_strtoupper(optional($r->estado)->nombre ?? 'Pendiente'), // ATENDIDO, CANCELADO o PENDIENTE
-                    '="' . $ci . '"', 
-                    $nombre,
-                    $atendidoPor,
-                    optional($r->atendido_en)->format('H:i') ?? '—',
-                ];
+                $fecha,
+                '="' . $fichaValor . '"',
+                optional($r->servicio)->nombre ?? 'N/A',
+                mb_strtoupper(optional($r->estado)->nombre ?? 'Pendiente'),
+                '="' . $ci . '"',
+
+                $r->persona->email ?? '',
+
+                optional($r->created_at)->format('d/m/Y'),
+                optional($r->created_at)->format('H:i:s'),
+
+                $r->ip_address ?? '',
+                $r->created_from ?? '',
+
+                $nombre,
+                $atendidoPor,
+                optional($r->atendido_en)->format('H:i') ?? '—',
+            ];
             };
         });
 
         return CsvExporter::stream(
             $rows,
-            ['Fecha', '# Ficha', 'Servicio', 'Estado', 'CI', 'Nombre', 'Atendido por', 'Atendido en'],
+            [
+                'Fecha',
+                '# Ficha',
+                'Servicio',
+                'Estado',
+                'CI',
+                'Correo',
+                'Fecha creación',
+                'Hora creación',
+                'IP',
+                'Origen',
+                'Nombre',
+                'Atendido por',
+                'Atendido en'
+            ],
             'gestion_completa_' . date('His') . '.csv',
             ';'
         );

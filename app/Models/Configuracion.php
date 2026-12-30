@@ -18,18 +18,20 @@ class Configuracion extends Model
         // Disponibilidad
         'capacidad_global',
         'hora_inicio_global',
+        'minutos_por_ficha',
         'hora_corte_global',
         'modo_reserva',
         'dias_habiles_visibles',
 
         // Tiempos
         'ttl_prereserva',
-        'ttl_otp',
 
         // Seguridad
-        'max_intentos_otp',
         'max_prereservas_vencidas',
         'horas_bloqueo_temporal',
+        //reserva
+        'hora_apertura_reserva',
+        'hora_cierre_reserva',
     ];
 
     /**
@@ -37,14 +39,14 @@ class Configuracion extends Model
      */
     protected $casts = [
         'capacidad_global'         => 'integer',
+        'minutos_por_ficha'   => 'integer',
         'modo_reserva'             => 'integer',
         'dias_habiles_visibles'    => 'integer',
 
         'ttl_prereserva'           => 'integer',
-        'ttl_otp'                  => 'integer',
 
-        'max_intentos_otp'         => 'integer',
         'max_prereservas_vencidas' => 'integer',
         'horas_bloqueo_temporal'   => 'integer',
+        
     ];
 }

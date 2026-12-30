@@ -4,97 +4,471 @@ declare(strict_types=1);
 
 namespace App\Services;
 
-use Carbon\Carbon;
+use App\Models\Bloqueo;
+use App\Models\Capacidad;
+use App\Models\Estado;
+use App\Models\EstadoPreReserva;
 use App\Models\Ficha;
-use App\Models\Horario;
-use App\Models\Feriado;
 use App\Models\PreReserva;
-use App\Models\WorkdayRule;
-use App\Models\Configuracion;
-use App\Models\EventoCalendario;
+use App\Models\Servicio;
+use App\Models\Sucursal;
+use Carbon\Carbon;
+use DateTimeInterface;
+use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Cache;
 
 class DayPolicy
 {
-    private const MOTIVO_SIN_HORARIO     = 'No existe configuración de horario para este día.';
-    private const MOTIVO_NO_HABILITADO   = 'Las reservas no están habilitadas para los ';
-    private const MOTIVO_BLOQUEADO_ADMIN = 'Día bloqueado por administración.';
-    private const MOTIVO_FERIADO         = 'La fecha corresponde a un feriado nacional.';
-    private const MOTIVO_CERRADO_ADMIN   = 'Fecha cerrada por configuración administrativa.';
-    private const MOTIVO_SIN_CUPOS       = 'No existen cupos disponibles.';
-    private const MOTIVO_AUN_NO_ABIERTO  = 'Las reservas todavía no fueron habilitadas.';
-    private const MOTIVO_YA_FINALIZO     = 'El horario para reservar ya finalizó.';
+    private const MOTIVO_SUCURSAL_INACTIVA   = 'La sucursal seleccionada no se encuentra habilitada.';
+    private const MOTIVO_SERVICIO_INACTIVO   = 'El trámite seleccionado no se encuentra disponible.';
+    private const MOTIVO_SIN_CAPACIDAD_CFG   = 'No existe configuración de horario o capacidad para este día.';
+    private const MOTIVO_NO_HABILITADO       = 'Las reservas no están habilitadas para los ';
+    private const MOTIVO_BLOQUEADO_ADMIN     = 'Día bloqueado por administración.';
+    private const MOTIVO_FERIADO             = 'La fecha corresponde a un feriado.';
+    private const MOTIVO_CERRADO_ADMIN       = 'Fecha cerrada por configuración administrativa.';
+    private const MOTIVO_SIN_CUPOS           = 'No existen cupos disponibles.';
+    private const MOTIVO_AUN_NO_ABIERTO      = 'Las reservas todavía no fueron habilitadas.';
+    private const MOTIVO_YA_FINALIZO         = 'El horario para reservar ya finalizó.';
 
-    private Configuracion $config;
+    private Sucursal $sucursal;
+    private ?Servicio $procedimiento = null;
+    private ?Capacidad $capacidad = null;
+
     private Carbon $fecha;
     private Carbon $ahora;
-    
+
     private bool $abierto = true;
     private ?string $motivo = null;
     private bool $desbloqueoManual = false;
+    private bool $cerradoPorHorarioBase = false;
 
-    private string $horaInicio;
-    private string $horaCorte;
-    private int $capacidadTotal;
+    private string $horaAperturaReserva = '07:00:00';
+    private string $horaCierreReserva = '18:30:00';
+    private string $horaInicio = '08:00:00';
+    private string $horaCorte = '15:30:00';
+    private int $capacidadTotal = 0;
 
     private int $fichasConfirmadas = 0;
     private int $preReservasActivas = 0;
     private int $cuposOcupados = 0;
 
-    public function forDate(string $date): array
+    /**
+     * Invalida de forma inmediata la caché de políticas y disponibilidad
+     * en cualquier driver de caché (file, redis, array, memcached).
+     */
+    public static function flushCache(?int $sucursalId = null, ?string $fecha = null): void
     {
-        $this->inicializar($date);
+        $nextVersion = ((int) Cache::get('day_policy:version', 1)) + 1;
+        Cache::forever('day_policy:version', $nextVersion);
 
-        $this->aplicarHorarioSemanal();
-        $this->aplicarEventoCalendario();
-        $this->aplicarFeriado();
+        Cache::forget('configuracion_global');
+        Cache::forget('horarios_semanales');
 
-        if (!$this->estaAbierto()) {
+        if ($fecha !== null) {
+            Cache::forget("workday_{$fecha}");
+        }
+    }
+
+    /**
+     * Evalúa disponibilidad, bloqueos, feriados, capacidad y ventana horaria para una fecha.
+     *
+     * Cuando $forUpdate = true (dentro de DB::transaction()), adquiere bloqueo pesimista
+     * (SELECT ... FOR UPDATE) sobre la fila efectiva de `capacidades` (o `sucursales` como fallback)
+     * para serializar la asignación de cupos sin condiciones de carrera.
+     */
+    public function forDate(
+        DateTimeInterface|string $date,
+        ?int $sucursalId = null,
+        ?int $procedimientoId = null,
+        bool $forUpdate = false,
+        ?int $ignorarPreReservaId = null,
+        bool $validarVentanaReserva = true
+    ): array {
+        $this->inicializar($date, $sucursalId, $procedimientoId, $forUpdate);
+
+        if (! $this->estaAbierto()) {
             return $this->respuesta();
         }
 
-        $this->aplicarWorkdayRule();
+        $this->aplicarCapacidadConfigurada($forUpdate);
+        $this->aplicarBloqueos();
 
-        if (!$this->estaAbierto()) {
+        if (! $this->estaAbierto()) {
             return $this->respuesta();
         }
 
-        $this->calcularCapacidad();
+        $this->calcularCapacidad($ignorarPreReservaId);
 
-        if (!$this->estaAbierto()) {
+        if (! $this->estaAbierto()) {
             return $this->respuesta();
         }
 
-        $this->validarHorarioActual();
+        $this->validarHorarioActual($validarVentanaReserva);
 
         return $this->respuesta();
     }
 
-    private function inicializar(string $date): void
-    {
-        $this->abrir(); 
+    private function inicializar(
+        DateTimeInterface|string $date,
+        ?int $sucursalId,
+        ?int $procedimientoId,
+        bool $forUpdate
+    ): void {
+        $this->abrir();
         $this->desbloqueoManual = false;
-        
-        $this->ahora = now();
-        $this->fecha = Carbon::parse($date);
-        
-        // IMPORTANTE: Debe invalidarse desde ConfiguracionController mediante Cache::forget('configuracion_global');
-        $this->config = Cache::rememberForever('configuracion_global', function () {
-            return Configuracion::firstOrFail();
-        });
-
-        $this->horaInicio = $this->config->hora_inicio_global;
-        $this->horaCorte = $this->config->hora_corte_global;
-        $this->capacidadTotal = $this->config->capacidad_global;
+        $this->cerradoPorHorarioBase = false;
+        $this->procedimiento = null;
+        $this->capacidad = null;
 
         $this->fichasConfirmadas = 0;
         $this->preReservasActivas = 0;
         $this->cuposOcupados = 0;
+        $this->capacidadTotal = 0;
+
+        $version = $this->cacheVersion();
+
+        if ($forUpdate) {
+            $query = Sucursal::query();
+            $sucursal = $sucursalId !== null
+                ? $query->whereKey($sucursalId)->lockForUpdate()->first()
+                : $query->where('codigo', Sucursal::CODIGO_DEFAULT)->lockForUpdate()->first()
+                    ?? Sucursal::query()->orderBy('id')->lockForUpdate()->first();
+        } else {
+            $cacheKey = "day_policy:v{$version}:sucursal:" . ($sucursalId ?? 'default');
+            $sucursal = Cache::remember($cacheKey, now()->addMinutes(10), function () use ($sucursalId) {
+                return $sucursalId !== null
+                    ? Sucursal::find($sucursalId)
+                    : Sucursal::porDefecto();
+            });
+        }
+
+        if (! $sucursal) {
+            $this->ahora = now();
+            $this->fecha = $this->normalizarFecha($date, config('app.timezone', 'America/La_Paz'));
+            $this->cerrar(self::MOTIVO_SUCURSAL_INACTIVA);
+            return;
+        }
+
+        $this->sucursal = $sucursal;
+        $tz = $sucursal->timezone ?: config('app.timezone', 'America/La_Paz');
+
+        $this->ahora = Carbon::now($tz);
+        $this->fecha = $this->normalizarFecha($date, $tz);
+
+        $this->horaAperturaReserva = $sucursal->hora_apertura_reserva;
+        $this->horaCierreReserva = $sucursal->hora_cierre_reserva;
+
+        if (! $sucursal->activo) {
+            $this->cerrar(self::MOTIVO_SUCURSAL_INACTIVA);
+            return;
+        }
+
+        if ($procedimientoId !== null) {
+            $servicio = $forUpdate
+                ? Servicio::find($procedimientoId)
+                : Cache::remember(
+                    "day_policy:v{$version}:servicio:{$procedimientoId}",
+                    now()->addMinutes(10),
+                    fn () => Servicio::find($procedimientoId)
+                );
+
+            if (! $servicio || ! $servicio->activo) {
+                $this->cerrar(self::MOTIVO_SERVICIO_INACTIVO);
+                return;
+            }
+
+            $this->procedimiento = $servicio;
+        }
+    }
+
+    private function normalizarFecha(DateTimeInterface|string $date, string $timezone): Carbon
+    {
+        if ($date instanceof DateTimeInterface) {
+            return Carbon::parse($date->format('Y-m-d'), $timezone)->startOfDay();
+        }
+
+        return Carbon::parse($date, $timezone)->startOfDay();
+    }
+
+    private function aplicarCapacidadConfigurada(bool $forUpdate): void
+    {
+        $fechaStr = $this->fecha->toDateString();
+        $dow = $this->fecha->dayOfWeek; // 0 = Domingo .. 6 = Sábado
+        $procId = $this->procedimiento?->id;
+        $sucursalId = $this->sucursal->id;
+        $version = $this->cacheVersion();
+
+        $loader = function () use ($sucursalId, $procId, $fechaStr, $dow): Collection {
+            return Capacidad::query()
+                ->where('sucursal_id', $sucursalId)
+                ->where(function ($q) use ($procId) {
+                    if ($procId === null) {
+                        $q->whereNull('procedimiento_id');
+                    } else {
+                        $q->whereNull('procedimiento_id')
+                          ->orWhere('procedimiento_id', $procId);
+                    }
+                })
+                ->where(function ($q) use ($fechaStr, $dow) {
+                    $q->where('fecha_especifica', $fechaStr)
+                      ->orWhere(function ($qq) use ($dow) {
+                          $qq->whereNull('fecha_especifica')
+                             ->where('dia_semana', $dow);
+                      });
+                })
+                ->get();
+        };
+
+        $candidatas = $forUpdate
+            ? $loader()
+            : Cache::remember(
+                "day_policy:v{$version}:cap:{$sucursalId}:" . ($procId ?? 'global') . ":{$fechaStr}",
+                now()->addMinutes(5),
+                $loader
+            );
+
+        // Cascada de precedencia: (fecha+proc) > (fecha+global) > (día_semana+proc) > (día_semana+global)
+        $mejor = $candidatas
+            ->sortByDesc(function (Capacidad $c) {
+                $esFecha = $c->fecha_especifica !== null ? 2 : 0;
+                $esProc  = $c->procedimiento_id !== null ? 1 : 0;
+
+                return $esFecha + $esProc;
+            })
+            ->first();
+
+        if (! $mejor) {
+            $this->cerrar(self::MOTIVO_SIN_CAPACIDAD_CFG);
+            return;
+        }
+
+        // Candado pesimista por PK para serializar verificaciones e inserciones concurrentes de cupo
+        if ($forUpdate) {
+            $mejor = Capacidad::whereKey($mejor->id)->lockForUpdate()->first() ?? $mejor;
+        }
+
+        $this->capacidad = $mejor;
+        $this->horaInicio = $mejor->hora_inicio;
+        $this->horaCorte = $mejor->hora_fin;
+        $this->capacidadTotal = (int) $mejor->cupo_maximo;
+
+        if (! $mejor->activo) {
+            $this->cerradoPorHorarioBase = true;
+            if ($mejor->fecha_especifica !== null) {
+                $this->cerrar(self::MOTIVO_CERRADO_ADMIN);
+            } else {
+                $diaSemana = ucfirst($this->fecha->copy()->locale('es')->isoFormat('dddd'));
+                $this->cerrar(self::MOTIVO_NO_HABILITADO . $diaSemana . '.');
+            }
+        }
+    }
+
+    private function aplicarBloqueos(): void
+    {
+        if (! isset($this->sucursal) || ($this->capacidad === null && ! $this->estaAbierto())) {
+            return;
+        }
+
+        $fechaStr = $this->fecha->toDateString();
+        $sucursalId = $this->sucursal->id;
+        $procId = $this->procedimiento?->id;
+        $version = $this->cacheVersion();
+
+        $bloqueos = Cache::remember(
+            "day_policy:v{$version}:bloq:{$sucursalId}:" . ($procId ?? 'global') . ":{$fechaStr}",
+            now()->addMinutes(5),
+            fn () => Bloqueo::query()
+                ->vigentesPara($this->fecha, $sucursalId, $procId)
+                ->orderBy('id', 'asc')
+                ->get()
+        );
+
+        if ($bloqueos->isEmpty()) {
+            return;
+        }
+
+        $diaCompleto = $bloqueos->filter(
+            fn (Bloqueo $b) => $b->hora_inicio === null && $b->hora_fin === null
+        );
+
+        // Última excepción administrativa manual (BLOQUEO o HABILITACION) prevalece sobre horario semanal y feriado
+        $ultimoOverride = $diaCompleto
+            ->whereIn('tipo', [Bloqueo::TIPO_BLOQUEO, Bloqueo::TIPO_HABILITACION])
+            ->sortBy(fn (Bloqueo $b) => sprintf(
+                '%d-%d-%010d',
+                $b->sucursal_id !== null ? 1 : 0,
+                $b->procedimiento_id !== null ? 1 : 0,
+                $b->id
+            ))
+            ->last();
+
+        if ($ultimoOverride) {
+            if ($ultimoOverride->tipo === Bloqueo::TIPO_BLOQUEO) {
+                $this->abierto = true; // Permite fijar el motivo explícito del bloqueo administrativo
+                $this->cerrar($ultimoOverride->motivo ?: self::MOTIVO_BLOQUEADO_ADMIN);
+                return;
+            }
+
+            if ($ultimoOverride->tipo === Bloqueo::TIPO_HABILITACION) {
+                $this->abrir();
+                $this->desbloqueoManual = true;
+            }
+        }
+
+        if (! $this->desbloqueoManual) {
+            $feriado = $diaCompleto->firstWhere('tipo', Bloqueo::TIPO_FERIADO);
+            if ($feriado) {
+                $this->abierto = true;
+                $this->cerrar($feriado->motivo ?: self::MOTIVO_FERIADO);
+                return;
+            }
+        }
+
+        // Bloqueos parciales por rango horario en la fecha consultada
+        $parciales = $bloqueos->filter(
+            fn (Bloqueo $b) => $b->tipo === Bloqueo::TIPO_BLOQUEO
+                && $b->hora_inicio !== null
+                && $b->hora_fin !== null
+        );
+
+        foreach ($parciales as $parcial) {
+            if ($parcial->hora_inicio <= $this->horaInicio && $parcial->hora_fin >= $this->horaCorte) {
+                $this->cerrar($parcial->motivo ?: self::MOTIVO_BLOQUEADO_ADMIN);
+                return;
+            }
+
+            if ($this->fecha->isSameDay($this->ahora)) {
+                $horaActual = $this->ahora->format('H:i:s');
+                if ($horaActual >= $parcial->hora_inicio && $horaActual < $parcial->hora_fin) {
+                    $this->cerrar($parcial->motivo ?: self::MOTIVO_BLOQUEADO_ADMIN);
+                    return;
+                }
+            }
+        }
+    }
+
+    private function calcularCapacidad(?int $ignorarPreReservaId = null): void
+    {
+        $this->contarFichas();
+        $this->contarPreReservas($ignorarPreReservaId);
+
+        $this->cuposOcupados = $this->fichasConfirmadas + $this->preReservasActivas;
+
+        if ($this->cuposOcupados >= $this->capacidadTotal) {
+            $this->cerrar(self::MOTIVO_SIN_CUPOS);
+        }
+    }
+
+    /**
+     * Cuenta fichas activas/atendidas de la fecha excluyendo estados Cancelado/Anulado.
+     */
+    private function contarFichas(): void
+    {
+        $fechaStr = $this->fecha->toDateString();
+        $idsExcluidos = $this->estadosFichaCanceladosIds();
+        $procScope = $this->capacidad?->procedimiento_id;
+
+        $this->fichasConfirmadas = Ficha::query()
+            ->where('sucursal_id', $this->sucursal->id)
+            ->where('fecha_reserva', $fechaStr)
+            ->when($procScope !== null, fn ($q) => $q->where('servicio_id', $procScope))
+            ->when(! empty($idsExcluidos), function ($q) use ($idsExcluidos) {
+                $q->where(function ($sub) use ($idsExcluidos) {
+                    $sub->whereNull('estado_id')
+                        ->orWhereNotIn('estado_id', $idsExcluidos);
+                });
+            })
+            ->count();
+    }
+
+    /**
+     * Cuenta pre-reservas vigentes que mantienen cupo retenido (PENDIENTE_OTP u OTP_VALIDADO y no expiradas).
+     */
+    private function contarPreReservas(?int $ignorarPreReservaId = null): void
+    {
+        $fechaStr = $this->fecha->toDateString();
+        $idsRetienenCupo = $this->estadosPreReservaActivosIds();
+        $procScope = $this->capacidad?->procedimiento_id;
+
+        if (empty($idsRetienenCupo)) {
+            $this->preReservasActivas = 0;
+            return;
+        }
+
+        $this->preReservasActivas = PreReserva::query()
+            ->where('sucursal_id', $this->sucursal->id)
+            ->where('fecha', $fechaStr)
+            ->whereIn('estado_id', $idsRetienenCupo)
+            ->where('expires_at', '>', now())
+            ->when($procScope !== null, fn ($q) => $q->where('servicio_id', $procScope))
+            ->when($ignorarPreReservaId !== null, fn ($q) => $q->where('id', '!=', $ignorarPreReservaId))
+            ->count();
+    }
+
+    private function validarHorarioActual(bool $validarVentanaReserva = true): void
+    {
+        $horaActual = $this->ahora->format('H:i:s');
+
+        if ($validarVentanaReserva) {
+            if ($horaActual < $this->horaAperturaReserva) {
+                $this->cerrar(self::MOTIVO_AUN_NO_ABIERTO);
+                return;
+            }
+
+            if ($horaActual >= $this->horaCierreReserva) {
+                $this->cerrar(self::MOTIVO_YA_FINALIZO);
+                return;
+            }
+        }
+
+        if ($this->fecha->isSameDay($this->ahora) && $horaActual >= $this->horaCorte) {
+            $this->cerrar(self::MOTIVO_YA_FINALIZO);
+        }
+    }
+
+    /**
+     * @return array<int, int>
+     */
+    private function estadosFichaCanceladosIds(): array
+    {
+        $version = $this->cacheVersion();
+
+        return Cache::remember("day_policy:v{$version}:estados_cancelados", now()->addHours(1), function () {
+            return Estado::query()
+                ->whereRaw("LOWER(TRIM(nombre)) IN ('cancelado', 'anulado')")
+                ->pluck('id')
+                ->map(fn ($id) => (int) $id)
+                ->all();
+        });
+    }
+
+    /**
+     * @return array<int, int>
+     */
+    private function estadosPreReservaActivosIds(): array
+    {
+        $version = $this->cacheVersion();
+
+        return Cache::remember("day_policy:v{$version}:estados_prereserva_cupo", now()->addHours(1), function () {
+            return EstadoPreReserva::query()
+                ->whereIn('codigo', [
+                    EstadoPreReserva::PENDIENTE_OTP,
+                    EstadoPreReserva::OTP_VALIDADO,
+                ])
+                ->pluck('id')
+                ->map(fn ($id) => (int) $id)
+                ->all();
+        });
+    }
+
+    private function cacheVersion(): int
+    {
+        return (int) Cache::get('day_policy:version', 1);
     }
 
     private function cerrar(string $motivo): void
     {
-        if (!$this->abierto) {
+        if (! $this->abierto) {
             return;
         }
 
@@ -113,129 +487,6 @@ class DayPolicy
         return $this->abierto;
     }
 
-    private function aplicarHorarioSemanal(): void
-    {
-        $diaSemana = ucfirst($this->fecha->locale('es')->isoFormat('dddd'));
-        
-        $horarios = Cache::rememberForever('horarios_semanales', function () {
-            return Horario::all()->keyBy('dia_semana');
-        });
-
-        $horario = $horarios->get($diaSemana);
-
-        if (!$horario) {
-            $this->cerrar(self::MOTIVO_SIN_HORARIO);
-            return;
-        }
-
-        if (!$horario->horario_disponible) {
-            $this->cerrar(self::MOTIVO_NO_HABILITADO . $diaSemana . '.');
-        }
-    }
-
-    private function aplicarEventoCalendario(): void
-    {
-        $evento = EventoCalendario::whereIn('tipo', ['bloqueo', 'desbloqueo'])
-            ->whereDate('fecha', $this->fecha)
-            ->latest('id')
-            ->first();
-
-        if (!$evento) {
-            return;
-        }
-
-        if ($evento->tipo === 'bloqueo') {
-            $this->cerrar($evento->motivo ?: self::MOTIVO_BLOQUEADO_ADMIN);
-        } elseif ($evento->tipo === 'desbloqueo') {
-            $this->abrir();
-            $this->desbloqueoManual = true;
-        }
-    }
-
-    private function aplicarFeriado(): void
-    {
-        if ($this->desbloqueoManual) {
-            return;
-        }
-
-        if (Feriado::esFeriado($this->fecha->toDateString())) {
-            $this->cerrar(self::MOTIVO_FERIADO);
-        }
-    }
-
-    private function aplicarWorkdayRule(): void
-    {
-        $fechaStr = $this->fecha->toDateString();
-        
-        $rule = Cache::remember("workday_{$fechaStr}", now()->addMinute(), function () {
-            return WorkdayRule::whereDate('fecha', $this->fecha)->first();
-        });
-
-        if (!$rule) {
-            return;
-        }
-
-        if (!$rule->abierto) {
-            $this->cerrar($rule->motivo ?: self::MOTIVO_CERRADO_ADMIN);
-            return; 
-        }
-
-        if (!is_null($rule->capacidad)) {
-            $this->capacidadTotal = (int) $rule->capacidad;
-        }
-
-        if (!is_null($rule->hora_inicio)) {
-            $this->horaInicio = $rule->hora_inicio;
-        }
-
-        if (!is_null($rule->hora_corte)) {
-            $this->horaCorte = $rule->hora_corte;
-        }
-    }
-
-    private function calcularCapacidad(): void
-    {
-        $this->contarFichas();
-        $this->contarPreReservas();
-
-        $this->cuposOcupados = $this->fichasConfirmadas + $this->preReservasActivas;
-
-        if ($this->cuposOcupados >= $this->capacidadTotal) {
-            $this->cerrar(self::MOTIVO_SIN_CUPOS);
-        }
-    }
-
-    private function contarFichas(): void
-    {
-        $this->fichasConfirmadas = Ficha::whereDate('fecha_reserva', $this->fecha)->count();
-    }
-
-    private function contarPreReservas(): void
-    {
-        $this->preReservasActivas = PreReserva::fecha($this->fecha)
-            ->activas()
-            ->pendientesOtp()
-            ->count();
-    }
-
-    private function validarHorarioActual(): void
-    {
-        if (!$this->fecha->isSameDay($this->ahora)) {
-            return;
-        }
-
-        $horaActual = $this->ahora->format('H:i:s');
-
-        if ($horaActual < $this->horaInicio) {
-            $this->cerrar(self::MOTIVO_AUN_NO_ABIERTO);
-            return;
-        }
-
-        if ($horaActual > $this->horaCorte) {
-            $this->cerrar(self::MOTIVO_YA_FINALIZO);
-        }
-    }
-
     private function respuesta(): array
     {
         $cuposCalculados = $this->abierto ? max(0, $this->capacidadTotal - $this->cuposOcupados) : 0;
@@ -245,14 +496,25 @@ class DayPolicy
             'motivo'                   => $this->motivo,
             'cupos'                    => $cuposCalculados,
             'capacidad'                => $this->capacidadTotal,
+            'sucursal_id'              => $this->sucursal->id ?? null,
+            'procedimiento_id'         => $this->procedimiento?->id,
+            'dias_habiles_visibles'    => $this->sucursal->dias_habiles_visibles ?? 5,
+
+            // 1. Horarios efectivos de la Ventana de Reserva
+            'hora_apertura_reserva'    => $this->horaAperturaReserva,
+            'hora_cierre_reserva'      => $this->horaCierreReserva,
+
+            // 2. Horarios efectivos de Atención en ventanilla
             'hora'                     => $this->horaInicio,
+            'hora_inicio'              => $this->horaInicio,
             'corte_hora'               => $this->horaCorte,
+
+            // Métricas de capacidad
             'cupos_ocupados'           => $this->cuposOcupados,
             'cupos_disponibles'        => $cuposCalculados,
             'fichas_confirmadas'       => $this->fichasConfirmadas,
             'pre_reservas_activas'     => $this->preReservasActivas,
             'capacidad_total_dinamica' => $this->capacidadTotal,
-            'hora_inicio'              => $this->horaInicio,
         ];
     }
 }

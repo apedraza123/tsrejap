@@ -19,8 +19,8 @@ use App\Http\Controllers\Admin\ServicioController;
 use App\Http\Controllers\VerificacionController;
 use App\Http\Controllers\Admin\TipoPersonaController;
 use App\Http\Controllers\Admin\ConfiguracionController;
-use App\Http\Controllers\Admin\MailConfigurationController; // <- Controlador SMTP importado
 use App\Http\Controllers\OtpController;
+use App\Http\Controllers\Admin\OtpAuditoriaController;
 
 Route::redirect('/', '/reserva')->name('home');
 
@@ -137,12 +137,9 @@ Route::middleware(['auth', 'role:Administrador'])
         Route::post('/configuracion-global', [App\Http\Controllers\Admin\ConfiguracionController::class, 'update'])
             ->name('configuracion.update');
 
-        // ==========================================
-        // CONFIGURACIÓN DE CORREO SMTP (NUEVO)
-        // ==========================================
-        Route::get('/mail-configuration', [MailConfigurationController::class, 'index'])->name('mail.index');
-        Route::post('/mail-configuration', [MailConfigurationController::class, 'update'])->name('mail.update');
-        Route::post('/mail-configuration/test', [MailConfigurationController::class, 'testConnection'])->name('mail.test');
+        // Auditoría OTP - SOLO CONSULTA
+        Route::get('/otp-auditoria', [OtpAuditoriaController::class, 'index'])
+            ->name('otp_auditoria.index');
     });
 
 // ---------- OPERADOR (GESTIÓN Y PANEL) ----------

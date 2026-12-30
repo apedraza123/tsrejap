@@ -4,13 +4,15 @@ namespace App\Models;
 
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\Relations\HasMany;
 
 class Persona extends Model
 {
     use HasFactory;
 
     protected $fillable = [
-        'tipo_documento',
+        'tipo_documento_id',
         'nombre',
         'apellido_paterno',
         'apellido_materno',
@@ -19,12 +21,16 @@ class Persona extends Model
         'email',
     ];
 
-    public function fichas()
+    protected $casts = [
+        'tipo_documento_id' => 'integer',
+    ];
+
+    public function fichas(): HasMany
     {
         return $this->hasMany(Ficha::class);
     }
 
-    public function tipoDocumento()
+    public function tipoDocumento(): BelongsTo
     {
         return $this->belongsTo(TipoDocumento::class, 'tipo_documento_id');
     }

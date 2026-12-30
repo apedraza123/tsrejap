@@ -58,6 +58,8 @@ class OtpController extends Controller
 
     try {
 
+   
+
         $resultado = $this->validarOtpService->validar(
             $uuid,
             $request->validated()['codigo']
@@ -71,13 +73,23 @@ class OtpController extends Controller
                 ->withInput();
         }
 
-        return redirect()
-            ->route('reserva.index')
-            ->with([
-                'success'      => 'La reserva fue creada correctamente.',
-                'numeroFicha'  => $resultado['numeroFicha'],
-                'verify_code'  => $resultado['verify_code'],
-            ]);
+$pdfUrl = route('reserva.pdf', [
+    'ci'               => $resultado['ci'],
+    'numero'           => $resultado['numeroFicha'],
+    'fecha'            => \Carbon\Carbon::parse($resultado['fecha'])->format('Y-m-d'),
+    'servicio'         => $resultado['servicio'],
+    'codigo_apostilla' => $resultado['ficha']->codigo_apostilla ?? null,
+]);
+
+
+return redirect()->route('reserva.index')->with([
+    'success'      => 'La reserva fue creada correctamente.',
+    'numeroFicha'  => $resultado['numeroFicha'],
+    'servicio'     => $resultado['servicio'],
+    'fecha'        => $resultado['fecha']->format('Y-m-d'),
+    'ci'           => $resultado['ci'],
+    'pdf_url'      => $pdfUrl,
+]);
 
     } catch (ValidationException $e) {
 

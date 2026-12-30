@@ -18,6 +18,7 @@ class User extends Authenticatable
      * @var array<int, string>
      */
     protected $fillable = [
+        'sucursal_id',
         'name',
         'email',
         'password',
@@ -40,7 +41,14 @@ class User extends Authenticatable
      * @var array<string, string>
      */
     protected $casts = [
+        'sucursal_id' => 'integer',
+        'active' => 'boolean',
         'email_verified_at' => 'datetime',
         'password' => 'hashed',
     ];
+
+    public function sucursal()
+    {
+        return $this->belongsTo(Sucursal::class, 'sucursal_id');
+    }
 }

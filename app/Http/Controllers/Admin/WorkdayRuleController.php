@@ -23,9 +23,11 @@ class WorkdayRuleController extends Controller
         $config = Configuracion::firstOrFail();
 
         $defaults = [
-            'hora_inicio' => $config->hora_inicio_global,
-            'corte_hora'  => $config->hora_corte_global,
-            'capacidad'   => $config->capacidad_global,
+            'hora_apertura_reserva' => $config->hora_apertura_reserva,
+            'hora_inicio'           => $config->hora_inicio_global,
+            'corte_hora'            => $config->hora_corte_global,
+            'hora_cierre_reserva'   => $config->hora_cierre_reserva,
+            'capacidad'             => $config->capacidad_global,
         ];
 
        return view('admin.workdays.index', compact('rules','defaults'));
@@ -37,12 +39,14 @@ class WorkdayRuleController extends Controller
         $config = Configuracion::firstOrFail();
 
         $defaults = [
-            'fecha'        => now()->toDateString(),
-            'abierto'      => true,
-            'hora_inicio'  => $config->hora_inicio_global,
-            'corte_hora'   => $config->hora_corte_global,
-            'capacidad'    => $config->capacidad_global,
-            'motivo'       => null,
+            'fecha'                 => now()->toDateString(),
+            'abierto'               => true,
+            'hora_apertura_reserva' => $config->hora_apertura_reserva,
+            'hora_inicio'           => $config->hora_inicio_global,
+            'corte_hora'            => $config->hora_corte_global,
+            'hora_cierre_reserva'   => $config->hora_cierre_reserva,
+            'capacidad'             => $config->capacidad_global,
+            'motivo'                => null,
         ];
         
         return view('admin.workdays.create', compact('defaults'));
@@ -54,8 +58,11 @@ class WorkdayRuleController extends Controller
 
         $data['abierto'] = (bool)($data['abierto'] ?? false);
         
-        $data['hora_inicio'] = $this->normalizarHora($data['hora_inicio'] ?? null);
-        $data['corte_hora']  = $this->normalizarHora($data['corte_hora'] ?? null);
+        // Normalización de los 4 campos de hora para la BD
+        $data['hora_apertura_reserva'] = $this->normalizarHora($data['hora_apertura_reserva'] ?? null);
+        $data['hora_inicio']           = $this->normalizarHora($data['hora_inicio'] ?? null);
+        $data['corte_hora']            = $this->normalizarHora($data['corte_hora'] ?? null);
+        $data['hora_cierre_reserva']   = $this->normalizarHora($data['hora_cierre_reserva'] ?? null);
 
         WorkdayRule::create($data);
 
@@ -67,9 +74,11 @@ class WorkdayRuleController extends Controller
         $config = Configuracion::firstOrFail();
 
         $defaults = [
-            'hora_inicio' => $config->hora_inicio_global,
-            'corte_hora'  => $config->hora_corte_global,
-            'capacidad'   => $config->capacidad_global,
+            'hora_apertura_reserva' => $config->hora_apertura_reserva,
+            'hora_inicio'           => $config->hora_inicio_global,
+            'corte_hora'            => $config->hora_corte_global,
+            'hora_cierre_reserva'   => $config->hora_cierre_reserva,
+            'capacidad'             => $config->capacidad_global,
         ];
 
         return view('admin.workdays.edit', compact('workdayRule', 'defaults'));
@@ -81,8 +90,11 @@ class WorkdayRuleController extends Controller
 
         $data['abierto'] = (bool)($data['abierto'] ?? false);
         
-        $data['hora_inicio'] = $this->normalizarHora($data['hora_inicio'] ?? null);
-        $data['corte_hora']  = $this->normalizarHora($data['corte_hora'] ?? null);
+        // Normalización de los 4 campos de hora para la BD
+        $data['hora_apertura_reserva'] = $this->normalizarHora($data['hora_apertura_reserva'] ?? null);
+        $data['hora_inicio']           = $this->normalizarHora($data['hora_inicio'] ?? null);
+        $data['corte_hora']            = $this->normalizarHora($data['corte_hora'] ?? null);
+        $data['hora_cierre_reserva']   = $this->normalizarHora($data['hora_cierre_reserva'] ?? null);
 
         $workdayRule->update($data);
 
@@ -117,23 +129,27 @@ class WorkdayRuleController extends Controller
     private function validarRegla(Request $request, ?WorkdayRule $workdayRule = null): array
     {
         $rules = [
-            'fecha'       => [
+            'fecha'                 => [
                 'required',
                 'date',
                 $workdayRule
                     ? Rule::unique('workday_rules', 'fecha')->ignore($workdayRule->id)
                     : 'unique:workday_rules,fecha',
             ],
-            'abierto'     => ['sometimes', 'boolean'],
-            'hora_inicio' => ['nullable', 'date_format:H:i'],
-            'corte_hora'  => ['nullable', 'date_format:H:i'],
-            'capacidad'   => ['nullable', 'integer', 'min:1'],
-            'motivo'      => ['nullable', 'string', 'max:255'],
+            'abierto'               => ['sometimes', 'boolean'],
+            'hora_apertura_reserva' => ['nullable', 'date_format:H:i'],
+            'hora_inicio'           => ['nullable', 'date_format:H:i'],
+            'corte_hora'            => ['nullable', 'date_format:H:i'],
+            'hora_cierre_reserva'   => ['nullable', 'date_format:H:i'],
+            'capacidad'             => ['nullable', 'integer', 'min:1'],
+            'motivo'                => ['nullable', 'string', 'max:255'],
         ];
 
         $validator = Validator::make($request->all(), $rules);
 
         $validator->after(function ($validator) use ($request) {
+            
+            // 1. Validación para el horario de Atención
             $inicio = $request->input('hora_inicio');
             $corte  = $request->input('corte_hora');
 
@@ -141,6 +157,17 @@ class WorkdayRuleController extends Controller
                 $validator->errors()->add(
                     'corte_hora',
                     'La hora de cierre debe ser mayor que la hora de inicio.'
+                );
+            }
+
+            // 2. Validación para la ventana de Reserva
+            $aperturaReserva = $request->input('hora_apertura_reserva');
+            $cierreReserva   = $request->input('hora_cierre_reserva');
+
+            if (!empty($aperturaReserva) && !empty($cierreReserva) && $cierreReserva <= $aperturaReserva) {
+                $validator->errors()->add(
+                    'hora_cierre_reserva',
+                    'La hora de cierre de reserva debe ser mayor que la hora de apertura de reserva.'
                 );
             }
         });

@@ -4,26 +4,22 @@ declare(strict_types=1);
 
 namespace App\Services;
 
-// Modelos y DTOs
-use App\Models\Ficha;
-use App\Models\PreReserva;
-use App\Models\EstadoPreReserva;
-use App\Models\Configuracion;
-use App\DTOs\OtpGenerado;
-
-// Contratos e interfaces
 use App\Contracts\OtpServiceInterface;
-use Illuminate\Database\Eloquent\Builder;
-
-// Excepciones
+use App\DTOs\OtpGenerado;
+use App\Events\PreReservaCreada;
+use App\Exceptions\CorreoNoCoincideException;
 use App\Exceptions\CupoNoDisponibleException;
 use App\Exceptions\PreReservaExistenteException;
 use App\Exceptions\UsuarioBloqueoTemporalException;
-
-// Evento
-use App\Events\PreReservaCreada;
-
-// Laravel
+use App\Models\Configuracion;
+use App\Models\EstadoPreReserva;
+use App\Models\Ficha;
+use App\Models\Persona;
+use App\Models\PreReserva;
+use App\Models\Servicio;
+use App\Models\Sucursal;
+use Carbon\Carbon;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Facades\DB;
 
 class PreReservaService
@@ -34,35 +30,58 @@ class PreReservaService
     ) {}
 
     /**
-     * Orquesta el flujo completo de creación de una Pre-Reserva.
+     * Orquesta la creación atómica de una Pre-Reserva bloqueando la fila de capacidad
+     * y registros críticos dentro de una transacción para impedir condiciones de carrera.
      */
     public function crear(array $datos): PreReserva
     {
         $config = Configuracion::firstOrFail();
 
-        // 1. VALIDACIONES "BARATAS" (Fuera de la transacción)
-        // Evitamos abrir transacciones si el usuario ya está bloqueado o el día está lleno.
-       $this->validarBloqueoUsuario($datos['ci'], $config);
-        $this->validarFichaActiva($datos['ci']);
-        $this->validarDisponibilidad($datos['fecha']);
-        // 2. INICIO DE TRANSACCIÓN ATÓMICA
-        return DB::transaction(function () use ($datos, $config): PreReserva {
-            
-            // 3. VALIDACIÓN CONCURRENTE (Previene Race Conditions / TOCTOU)
+        $sucursal = ! empty($datos['sucursal_id'])
+            ? Sucursal::findOrFail((int) $datos['sucursal_id'])
+            : Sucursal::porDefecto();
+
+        $servicio = Servicio::findOrFail((int) $datos['servicio_id']);
+
+        if (! $servicio->activo) {
+            throw new CupoNoDisponibleException('El trámite seleccionado no se encuentra disponible.');
+        }
+
+        $datos['sucursal_id'] = $sucursal->id;
+        $datos['ci']          = strtoupper(trim((string) $datos['ci']));
+        $datos['email']       = strtolower(trim((string) $datos['email']));
+        $tipoDocumentoId      = (int) $datos['tipo_documento_id'];
+
+        $this->validarVigenciaCodigoExterno($servicio, $datos, $sucursal->timezone);
+
+        return DB::transaction(function () use ($datos, $config, $sucursal, $servicio, $tipoDocumentoId): PreReserva {
+            // 1. Bloqueo pesimista de capacidad y verificación atómica de cupo disponible
+            $this->validarDisponibilidadAtomica(
+                (string) $datos['fecha'],
+                $sucursal->id,
+                $servicio->id
+            );
+
+            // 2. Validaciones concurrentes bajo la transacción activa
+            $this->validarBloqueoUsuario($datos['ci'], $config);
+            $this->validarCorreoPersona($datos);
+            $this->validarFichaActiva($datos['ci'], $tipoDocumentoId);
             $this->validarPreReservaExistente($datos);
-            
-            $estado = $this->obtenerEstadoPendiente();
+
+            $estado       = $this->obtenerEstadoPendiente();
             $expiraciones = $this->calcularExpiraciones($config);
-            $otpInfo = $this->otpService->generar();
+            $otpInfo      = $this->otpService->generar();
 
             $datosPersistencia = $this->prepararDatosPersistencia(
                 $datos,
                 $estado,
-                $otpInfo, 
+                $otpInfo,
                 $expiraciones
             );
 
             $preReserva = $this->crearPreReserva($datosPersistencia);
+
+            DayPolicy::flushCache($sucursal->id, (string) $datos['fecha']);
 
             event(new PreReservaCreada($preReserva, $otpInfo->codigoPlano));
 
@@ -72,80 +91,168 @@ class PreReservaService
 
     /*
     |--------------------------------------------------------------------------
-    | Validaciones de Negocio
+    | Validaciones de Negocio y Concurrencia
     |--------------------------------------------------------------------------
     */
 
-    private function validarDisponibilidad(string $fecha): void 
-    {
-        $estadoDia = $this->dayPolicy->forDate($fecha);
+    private function validarDisponibilidadAtomica(
+        string $fecha,
+        int $sucursalId,
+        int $procedimientoId
+    ): void {
+        $estadoDia = $this->dayPolicy->forDate(
+            date: $fecha,
+            sucursalId: $sucursalId,
+            procedimientoId: $procedimientoId,
+            forUpdate: true
+        );
 
-        if (!$estadoDia['abierto'] || $estadoDia['cupos_disponibles'] <= 0) {
+        if (! $estadoDia['abierto'] || $estadoDia['cupos_disponibles'] <= 0) {
             throw new CupoNoDisponibleException(
                 $estadoDia['motivo'] ?? 'No existen cupos disponibles para la fecha seleccionada.'
             );
         }
     }
 
-   private function validarPreReservaExistente(array $datos): void
-{
-    // RN-PR-01:
-    // Un ciudadano solo puede tener una PreReserva activa simultáneamente,
-    // independientemente de la fecha seleccionada.
-    $existeCiActivo = PreReserva::activas()
-        ->pendientesOtp()
-        ->where('ci', $datos['ci'])
-        ->exists();
+    private function validarVigenciaCodigoExterno(
+        Servicio $servicio,
+        array $datos,
+        ?string $timezone = null
+    ): void {
+        $tz          = $timezone ?: config('app.timezone', 'America/La_Paz');
+        $codigo      = trim((string) ($datos['codigo_apostilla'] ?? ''));
+        $fechaRaw    = trim((string) ($datos['fecha_emision_apostilla'] ?? ''));
+        $fechaCitaIn = trim((string) ($datos['fecha'] ?? ''));
 
-    if ($existeCiActivo) {
-        throw new PreReservaExistenteException(
-            'Ya tiene una pre-reserva en proceso. Debe completar la validación OTP o esperar a que expire para iniciar una nueva solicitud.'
-        );
-    }
-
-    // 2. Validar Código de Apostilla
-    if (!empty($datos['codigo_apostilla'])) {
-
-        $apostillaEnProceso = PreReserva::activas()
-        ->pendientesOtp()
-        ->where('codigo_apostilla', $datos['codigo_apostilla'])
-        ->exists();
-
-        if ($apostillaEnProceso) {
+        if ($servicio->requiere_codigo_externo && ($codigo === '' || $fechaRaw === '')) {
             throw new PreReservaExistenteException(
-                'El código de apostilla ingresado ya se encuentra en proceso de reserva.'
+                'Este trámite requiere ingresar el código de verificación y su fecha de emisión.'
             );
         }
 
-        $apostillaUsada = Ficha::where('codigo_apostilla', $datos['codigo_apostilla'])->exists();
+        if ($codigo !== '') {
+            if ($servicio->codigo_min_len && strlen($codigo) < $servicio->codigo_min_len) {
+                throw new PreReservaExistenteException(
+                    "El código de verificación debe tener al menos {$servicio->codigo_min_len} caracteres."
+                );
+            }
+            if ($servicio->codigo_max_len && strlen($codigo) > $servicio->codigo_max_len) {
+                throw new PreReservaExistenteException(
+                    "El código de verificación no puede exceder {$servicio->codigo_max_len} caracteres."
+                );
+            }
+        }
 
-        if ($apostillaUsada) {
-            throw new PreReservaExistenteException(
-                'El código de apostilla ingresado ya fue utilizado en una reserva confirmada.'
-            );
+        if ($fechaRaw === '' || $fechaCitaIn === '') {
+            return;
+        }
+
+        $ahora = Carbon::now($tz);
+        $fechaSoloDia = Carbon::parse($fechaRaw, $tz)->toDateString();
+
+        $dtEmision = ($fechaSoloDia === $ahora->toDateString())
+            ? $ahora->copy()
+            : Carbon::parse($fechaSoloDia . ' 23:59:59', $tz);
+
+        $dtCita = Carbon::parse($fechaCitaIn, $tz)->startOfDay();
+
+        if ($dtEmision->copy()->startOfDay()->gt($ahora->copy()->startOfDay())) {
+            throw new CupoNoDisponibleException('La fecha de emisión del código no puede ser futura.');
+        }
+
+        if ($dtCita->lt($dtEmision->copy()->startOfDay())) {
+            throw new CupoNoDisponibleException('La fecha de la cita no puede ser anterior a la emisión del código.');
+        }
+
+        if ($servicio->vigencia_codigo_horas) {
+            $horasVigencia = (int) $servicio->vigencia_codigo_horas;
+            $horaLimiteStr = $servicio->hora_limite_codigo ?: '12:00:00';
+
+            $muerteCodigo = $dtEmision->copy()->addHours($horasVigencia);
+            $corteCita    = Carbon::parse($dtCita->toDateString() . ' ' . $horaLimiteStr, $tz);
+
+            if ($muerteCodigo->lessThan($corteCita)) {
+                throw new CupoNoDisponibleException(
+                    "El código vencerá antes de su atención (vigencia máxima de {$horasVigencia} horas)."
+                );
+            }
         }
     }
-}
+
+    private function validarPreReservaExistente(array $datos): void
+    {
+        $existeCiActivo = PreReserva::activas()
+            ->whereHas('estado', function (Builder $q) {
+                $q->whereIn('codigo', [
+                    EstadoPreReserva::PENDIENTE_OTP,
+                    EstadoPreReserva::OTP_VALIDADO,
+                ]);
+            })
+            ->where('ci', $datos['ci'])
+            ->lockForUpdate()
+            ->exists();
+
+        if ($existeCiActivo) {
+            throw new PreReservaExistenteException(
+                'Ya tiene una pre-reserva en proceso. Debe completar la validación OTP o esperar a que expire para iniciar una nueva solicitud.'
+            );
+        }
+
+        if (! empty($datos['codigo_apostilla'])) {
+            $codigoApostilla = strtoupper(trim((string) $datos['codigo_apostilla']));
+
+            $apostillaEnProceso = PreReserva::activas()
+                ->whereHas('estado', function (Builder $q) {
+                    $q->whereIn('codigo', [
+                        EstadoPreReserva::PENDIENTE_OTP,
+                        EstadoPreReserva::OTP_VALIDADO,
+                    ]);
+                })
+                ->where('codigo_apostilla', $codigoApostilla)
+                ->lockForUpdate()
+                ->exists();
+
+            if ($apostillaEnProceso) {
+                throw new PreReservaExistenteException(
+                    'El código de apostilla ingresado ya se encuentra en proceso de reserva.'
+                );
+            }
+
+            // Excluir fichas canceladas o anuladas para permitir reutilizar códigos liberados
+            $apostillaUsada = Ficha::query()
+                ->where('codigo_apostilla', $codigoApostilla)
+                ->whereHas('estado', function (Builder $q) {
+                    $q->whereRaw("LOWER(TRIM(nombre)) NOT IN ('cancelado', 'anulado')");
+                })
+                ->lockForUpdate()
+                ->exists();
+
+            if ($apostillaUsada) {
+                throw new PreReservaExistenteException(
+                    'El código de apostilla ingresado ya fue utilizado en una reserva confirmada.'
+                );
+            }
+        }
+    }
 
     private function validarBloqueoUsuario(string $ci, Configuracion $config): void
     {
-        $umbralHoras = $config->horas_bloqueo_temporal;
-        $maxIntentos = $config->max_prereservas_vencidas;
+        $umbralHoras = (int) $config->horas_bloqueo_temporal;
+        $maxIntentos = (int) $config->max_prereservas_vencidas;
 
         $ahora = now();
         $umbralTiempo = $ahora->copy()->subHours($umbralHoras);
 
-        $conteoExpiradas = PreReserva::where('ci', $ci)
+        $conteoExpiradas = PreReserva::query()
+            ->where('ci', $ci)
             ->where('created_at', '>=', $umbralTiempo)
             ->where(function (Builder $query) use ($ahora) {
                 $query->whereHas('estado', function (Builder $q) {
                     $q->where('codigo', EstadoPreReserva::EXPIRADA);
-                })
-                ->orWhere(function (Builder $q) use ($ahora) {
+                })->orWhere(function (Builder $q) use ($ahora) {
                     $q->whereHas('estado', function (Builder $qq) {
                         $qq->pendienteOtp();
-                    })
-                    ->where('expires_at', '<', $ahora); 
+                    })->where('expires_at', '<', $ahora);
                 });
             })
             ->count();
@@ -157,35 +264,68 @@ class PreReservaService
         }
     }
 
-    //Validacion de ficha
+    private function validarFichaActiva(string $ci, int $tipoDocumentoId): void
+    {
+        $persona = Persona::query()
+            ->where('tipo_documento_id', $tipoDocumentoId)
+            ->where('ci', $ci)
+            ->lockForUpdate()
+            ->first();
 
-private function validarFichaActiva(string $ci): void
-{
-    
-    $estadosBloqueantes = [
-        'Pendiente',
-        'Revision',
-    ];
+        if (! $persona) {
+            return;
+        }
 
-    $tieneFichaActiva = Ficha::whereHas('persona', function ($query) use ($ci) {
-            $query->where('ci', $ci);
-        })
-        ->whereHas('estado', function ($query) use ($estadosBloqueantes) {
-            $query->whereIn('nombre', $estadosBloqueantes);
-        })
-        ->exists();
+        $tieneFichaActiva = Ficha::query()
+            ->where('persona_id', $persona->id)
+            ->whereHas('estado', function (Builder $query) {
+                $query->whereRaw("LOWER(TRIM(nombre)) IN ('pendiente', 'revision', 'revisión')");
+            })
+            ->lockForUpdate()
+            ->exists();
 
-    if ($tieneFichaActiva) {
-        throw new PreReservaExistenteException(
-            'Usted ya tiene una ficha activa. Debe concluir ese trámite antes de generar una nueva reserva.'
-        );
+        if ($tieneFichaActiva) {
+            throw new PreReservaExistenteException(
+                'Usted ya tiene una ficha activa. Debe concluir ese trámite antes de generar una nueva reserva.'
+            );
+        }
     }
-}
 
+    private function validarCorreoPersona(array $datos): void
+    {
+        $correo = strtolower(trim((string) $datos['email']));
+
+        $persona = Persona::query()
+            ->where('tipo_documento_id', (int) $datos['tipo_documento_id'])
+            ->where('ci', $datos['ci'])
+            ->lockForUpdate()
+            ->first();
+
+        if ($persona !== null) {
+            if (! empty($persona->email) && strcasecmp(trim($persona->email), $correo) !== 0) {
+                throw new CorreoNoCoincideException(
+                    'El correo electrónico ingresado no coincide con el registrado para este ciudadano.'
+                );
+            }
+
+            return;
+        }
+
+        $correoEnUso = Persona::query()
+            ->whereRaw('LOWER(email) = ?', [$correo])
+            ->lockForUpdate()
+            ->exists();
+
+        if ($correoEnUso) {
+            throw new CorreoNoCoincideException(
+                'El correo electrónico ingresado ya se encuentra registrado para otro documento de identidad.'
+            );
+        }
+    }
 
     /*
     |--------------------------------------------------------------------------
-    | Helpers de Negocio y Trazabilidad
+    | Helpers de Negocio y Persistencia
     |--------------------------------------------------------------------------
     */
 
@@ -196,8 +336,8 @@ private function validarFichaActiva(string $ci): void
 
     private function calcularExpiraciones(Configuracion $config): array
     {
-        $ttlPreReserva = $config->ttl_prereserva;
-        $ttlOtp        = $config->ttl_otp;
+        $ttlPreReserva = (int) $config->ttl_prereserva;
+        $ttlOtp        = (int) config('reservas.otp.ttl_minutes', 5);
         $ahora         = now();
 
         return [
@@ -206,50 +346,35 @@ private function validarFichaActiva(string $ci): void
         ];
     }
 
-    /*
-    |--------------------------------------------------------------------------
-    | Helpers de Persistencia
-    |--------------------------------------------------------------------------
-    */
-
     private function prepararDatosPersistencia(
         array $datos,
         EstadoPreReserva $estado,
-        OtpGenerado $otp, 
+        OtpGenerado $otp,
         array $expiraciones
     ): array {
         return [
-            'servicio_id'             => $datos['servicio_id'],
+            'sucursal_id'             => (int) $datos['sucursal_id'],
+            'servicio_id'             => (int) $datos['servicio_id'],
             'fecha'                   => $datos['fecha'],
-            'created_from'            => PreReserva::ORIGEN_WEB, 
-            
-            // Evolucionado al catálogo de base de datos
-            'tipo_documento_id'       => $datos['tipo_documento_id'],
-            'tipo_persona_id'         => $datos['tipo_persona_id'], 
-            
+            'created_from'            => $datos['created_from'] ?? PreReserva::ORIGEN_WEB,
+            'tipo_documento_id'       => (int) $datos['tipo_documento_id'],
+            'tipo_persona_id'         => (int) $datos['tipo_persona_id'],
             'ci'                      => $datos['ci'],
-            'ci_ext'                  => $datos['ci_ext'] ?? null,
+            'ci_ext'                  => ! empty($datos['ci_ext']) ? $datos['ci_ext'] : null,
             'nombre'                  => $datos['nombre'],
             'apellido_paterno'        => $datos['apellido_paterno'],
             'apellido_materno'        => $datos['apellido_materno'] ?? null,
             'email'                   => $datos['email'],
-            
-            // Datos de Apostilla
-            'codigo_apostilla'        => $datos['codigo_apostilla'] ?? null,
-            'fecha_emision_apostilla' => $datos['fecha_emision_apostilla'] ?? null,
-
-            // Huella y Estado
+            'codigo_apostilla'        => ! empty($datos['codigo_apostilla']) ? $datos['codigo_apostilla'] : null,
+            'fecha_emision_apostilla' => ! empty($datos['fecha_emision_apostilla']) ? $datos['fecha_emision_apostilla'] : null,
             'device_fingerprint'      => $datos['device_fingerprint'] ?? null,
             'estado_id'               => $estado->id,
-            
-            // Seguridad OTP
-            'otp_hash'                => $otp->hash, 
+            'otp_hash'                => $otp->hash,
             'otp_expires_at'          => $expiraciones['otpExpiresAt'],
             'otp_attempts'            => 0,
-            
-            // Auditoría y Vida de la Pre-Reserva
-            'ip_address'              => $datos['ip_address']?? null, 
-            'user_agent'              => $datos['user_agent']?? null,
+            'last_otp_sent_at'        => now(),
+            'ip_address'              => $datos['ip_address'] ?? null,
+            'user_agent'              => $datos['user_agent'] ?? null,
             'expires_at'              => $expiraciones['preReservaExpiresAt'],
         ];
     }
@@ -257,5 +382,30 @@ private function validarFichaActiva(string $ci): void
     private function crearPreReserva(array $datos): PreReserva
     {
         return PreReserva::create($datos);
+    }
+
+    /**
+     * Regenera un nuevo código OTP respetando la vigencia de la pre-reserva.
+     */
+    public function regenerarOtp(PreReserva $preReserva): void
+    {
+        $ttlOtp = (int) config('reservas.otp.ttl_minutes', 5);
+        $otpInfo = $this->otpService->generar();
+
+        $nuevoOtpExpires = now()->addMinutes($ttlOtp);
+        if ($preReserva->expires_at && $nuevoOtpExpires->greaterThan($preReserva->expires_at)) {
+            $nuevoOtpExpires = $preReserva->expires_at->copy();
+        }
+
+        $preReserva->update([
+            'otp_hash'         => $otpInfo->hash,
+            'otp_expires_at'   => $nuevoOtpExpires,
+            'last_otp_sent_at' => now(),
+        ]);
+
+        event(new PreReservaCreada(
+            $preReserva->fresh(),
+            $otpInfo->codigoPlano
+        ));
     }
 }

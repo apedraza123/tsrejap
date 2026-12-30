@@ -102,7 +102,13 @@ class FichaService
         $uid          = Auth::id();
         $idPendiente  = $this->estadoIds()['pendiente'];
 
-        return Ficha::with(['persona','estado','servicio','atendidoPor'])
+        return Ficha::with([
+        'persona.tipoDocumento',
+        'estado',
+        'servicio',
+        'atendidoPor',
+        'tipoPersona'
+        ])
             ->whereDate('fecha_reserva', $hoy)
             ->when(!empty($filters['estado_id']),   fn($q)=>$q->where('estado_id',   $filters['estado_id']))
             ->when(!empty($filters['servicio_id']), fn($q)=>$q->where('servicio_id', $filters['servicio_id']))

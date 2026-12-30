@@ -39,9 +39,10 @@
           <tr>
             <th>Fecha</th>
             <th>Abierto</th>
-            <!-- Agregado: Columna Inicio -->
-            <th>Inicio</th>
-            <th>Corte</th>
+            <th>Ap. Reserva</th>
+            <th>Cierre Reserva</th>
+            <th>Inicio Atención</th>
+            <th>Corte Atención</th>
             <th>Capacidad</th>
             <th>Motivo</th>
             <th style="width:1%">Acciones</th>
@@ -58,7 +59,23 @@
                   <span class="badge-estado pendiente">No</span>
                 @endif
               </td>
-              <!-- Lógica V2: Hora Inicio con Fallback -->
+              <!-- Hora Apertura Reserva con Fallback -->
+              <td>
+                @if(!is_null($r->hora_apertura_reserva))
+                    {{ \Carbon\Carbon::parse($r->hora_apertura_reserva)->format('H:i') }}
+                @else
+                    <span style="color:#6b7280;font-size:0.85em;">Global ({{ \Carbon\Carbon::parse($defaults['hora_apertura_reserva'])->format('H:i') }})</span>
+                @endif
+              </td>
+              <!-- Hora Cierre Reserva con Fallback -->
+              <td>
+                @if(!is_null($r->hora_cierre_reserva))
+                    {{ \Carbon\Carbon::parse($r->hora_cierre_reserva)->format('H:i') }}
+                @else
+                    <span style="color:#6b7280;font-size:0.85em;">Global ({{ \Carbon\Carbon::parse($defaults['hora_cierre_reserva'])->format('H:i') }})</span>
+                @endif
+              </td>
+              <!-- Hora Inicio Atención con Fallback -->
               <td>
                 @if(!is_null($r->hora_inicio))
                     {{ \Carbon\Carbon::parse($r->hora_inicio)->format('H:i') }}
@@ -66,7 +83,7 @@
                     <span style="color:#6b7280;font-size:0.85em;">Global ({{ \Carbon\Carbon::parse($defaults['hora_inicio'])->format('H:i') }})</span>
                 @endif
               </td>
-              <!-- Lógica V2: Hora Corte con Fallback -->
+              <!-- Hora Corte Atención con Fallback -->
               <td>
                 @if(!is_null($r->corte_hora))
                     {{ \Carbon\Carbon::parse($r->corte_hora)->format('H:i') }}
@@ -74,7 +91,7 @@
                     <span style="color:#6b7280;font-size:0.85em;">Global ({{ \Carbon\Carbon::parse($defaults['corte_hora'])->format('H:i') }})</span>
                 @endif
               </td>
-              <!-- Lógica V2: Capacidad con Fallback -->
+              <!-- Capacidad con Fallback -->
               <td>
                 @if(!is_null($r->capacidad))
                     {{ $r->capacidad }}
@@ -84,16 +101,18 @@
               </td>
               <td>{{ $r->motivo ?: '—' }}</td>
               <td>
-                <a href="{{ route('admin.workday_rules.edit',$r) }}" class="btn-registrar" style="padding:6px 10px">Editar</a>
-                <form action="{{ route('admin.workday_rules.destroy',$r) }}" method="POST" style="display:inline" onsubmit="return confirm('¿Eliminar regla?')">
-                  @csrf @method('DELETE')
-                  <button class="btn-logout" type="submit" style="padding:6px 10px">Eliminar</button>
-                </form>
+                <div style="display: flex; gap: 5px;">
+                  <a href="{{ route('admin.workday_rules.edit',$r) }}" class="btn-registrar" style="padding:6px 10px">Editar</a>
+                  <form action="{{ route('admin.workday_rules.destroy',$r) }}" method="POST" style="display:inline" onsubmit="return confirm('¿Eliminar regla?')">
+                    @csrf @method('DELETE')
+                    <button class="btn-logout" type="submit" style="padding:6px 10px">Eliminar</button>
+                  </form>
+                </div>
               </td>
             </tr>
           @empty
-            <!-- Ajustado el colspan de 6 a 7 por la nueva columna -->
-            <tr><td colspan="7">Sin reglas.</td></tr>
+            <!-- Ajustado el colspan de 7 a 9 por las nuevas columnas -->
+            <tr><td colspan="9" style="text-align: center;">Sin reglas.</td></tr>
           @endforelse
         </tbody>
       </table>

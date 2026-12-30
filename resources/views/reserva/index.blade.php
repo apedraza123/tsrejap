@@ -3,9 +3,8 @@
 @section('title', 'Solicitud de Ficha')
 
 @section('content')
-<div id="reserva-root" class="container">
-    
-    <div class="form-section">
+<div id="reserva-root" class="public-container">
+     <div class="form-section">
         <h2>Registro de Solicitud</h2>
         <form action="{{ route('reserva.store') }}" method="POST">
             @csrf
@@ -136,13 +135,23 @@
         @endif
     </div>
 
-    <div class="logo-section">
+      <div class="logo-section">
         <img src="{{ asset('img/LogoSegundo.png') }}" alt="Logo Institucional">
     </div>
+
 </div>
 @endsection
 
 @section('scripts')
-  @vite('resources/js/reserva.js')
-  <script src="https://challenges.cloudflare.com/turnstile/v0/api.js" async defer></script>
+    @vite('resources/js/reserva.js')
+    <script src="https://challenges.cloudflare.com/turnstile/v0/api.js" async defer></script>
+
+    @if(session('pdf_url'))
+<script>
+    document.addEventListener("DOMContentLoaded", function () {
+        window.open(@json(session('pdf_url')), "_blank");
+    });
+</script>
+@endif
 @endsection
+

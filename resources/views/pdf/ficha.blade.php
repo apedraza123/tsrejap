@@ -91,6 +91,9 @@
     @endif
 
     <p><span class="lbl">Fecha de Cita:</span> {{ $fecha }}</p>
+    @if(!empty($hora_atencion))
+        <p><span class="lbl">Hora Estimada de Atención:</span> <span style="font-size: 1.1em; font-weight: bold; color: #2563eb;">{{ $hora_atencion }}</span></p>
+    @endif
     <p><span class="lbl">Nombre Completo:</span> {{ $nombre_completo }}</p>
   
 {{-- DINAMICO DEL DOCUMENTO --}}

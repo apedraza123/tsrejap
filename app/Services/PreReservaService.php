@@ -37,8 +37,7 @@ class PreReservaService
      *   2) Ficha activa por (tipo_documento_id, ci, ci_ext).
      *   3) Pre-reserva vigente por (tipo_documento_id, ci, ci_ext).
      *   4) Código de apostilla ya en proceso o utilizado en una ficha activa.
-     *
-     * NO verifica coincidencia/unicidad de correo (eso permanece exclusivamente en Paso 4 bajo Turnstile).
+     *   5) Coincidencia / unicidad de correo electrónico (si se envía `email`), sin exponer datos personales.
      *
      * @return array{codigo: string, message: string}|null
      */
@@ -171,6 +170,48 @@ class PreReservaService
                     'codigo'  => 'APOSTILLA_EN_USO',
                     'message' => 'El código de apostilla ingresado ya fue utilizado en una reserva confirmada.',
                 ];
+            }
+        }
+
+        // 5. Correo electrónico (misma regla que validarCorreoPersona, sin exponer datos personales)
+        $correo = strtolower(trim((string) ($datos['email'] ?? '')));
+        if ($correo !== '') {
+            if ($persona !== null) {
+                $correoPersona = DB::table('personas')
+                    ->where('id', $persona->id)
+                    ->value('email');
+
+                if (! empty($correoPersona)) {
+                    if (strcasecmp(trim((string) $correoPersona), $correo) !== 0) {
+                        return [
+                            'codigo'  => 'CORREO_NO_COINCIDE',
+                            'message' => 'El correo electrónico no coincide con el registrado para este documento.',
+                        ];
+                    }
+                } else {
+                    $correoDeOtro = Persona::query()
+                        ->where('id', '!=', $persona->id)
+                        ->whereRaw('LOWER(email) = ?', [$correo])
+                        ->exists();
+
+                    if ($correoDeOtro) {
+                        return [
+                            'codigo'  => 'CORREO_EN_USO',
+                            'message' => 'El correo electrónico ingresado ya se encuentra registrado para otro documento de identidad.',
+                        ];
+                    }
+                }
+            } else {
+                $correoEnUso = Persona::query()
+                    ->whereRaw('LOWER(email) = ?', [$correo])
+                    ->exists();
+
+                if ($correoEnUso) {
+                    return [
+                        'codigo'  => 'CORREO_EN_USO',
+                        'message' => 'El correo electrónico ingresado ya se encuentra registrado para otro documento de identidad.',
+                    ];
+                }
             }
         }
 

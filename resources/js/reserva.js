@@ -1041,6 +1041,7 @@ document.addEventListener("DOMContentLoaded", () => {
                     codigo_apostilla: state.servicio?.requiereCodigo
                         ? (codApostillaInput?.value || "").trim()
                         : "",
+                    email: (emailInput?.value || "").trim().toLowerCase(),
                 }),
             });
 

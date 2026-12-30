@@ -151,6 +151,7 @@ class ReservaController extends Controller
             'ci'                => ['required', 'string', 'max:20', 'regex:/^[A-Za-z0-9\-]+$/'],
             'ci_ext'            => ['nullable', 'string', 'max:10', 'regex:/^[A-Za-z0-9]*$/'],
             'codigo_apostilla'  => ['nullable', 'string', 'max:50'],
+            'email'             => ['nullable', 'email:rfc', 'max:150'],
         ]);
 
         $bloqueo = $this->preReservaService->verificarElegibilidadDocumento($validated);

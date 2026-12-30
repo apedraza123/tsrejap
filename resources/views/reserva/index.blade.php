@@ -546,14 +546,11 @@
                     </div>
                 </dl>
 
-                {{-- Desafío Cloudflare Turnstile --}}
-                <div class="rounded-xl border border-slate-200 bg-white p-4 flex flex-col items-center justify-center gap-2">
+                {{-- Desafío Cloudflare Turnstile (renderizado explícito desde reserva.js) --}}
+                <div class="rounded-xl border border-slate-200 bg-white p-4 flex flex-col items-center justify-center gap-2 min-h-[82px]">
                     <div
-                        class="cf-turnstile"
+                        id="turnstile-widget"
                         data-sitekey="{{ config('services.turnstile.key') }}"
-                        data-callback="onReservaTurnstileSuccess"
-                        data-expired-callback="onReservaTurnstileExpired"
-                        data-error-callback="onReservaTurnstileExpired"
                     ></div>
                     @error('cf-turnstile-response')
                         <p class="text-xs font-semibold text-red-600">{{ $message }}</p>
@@ -587,5 +584,5 @@
 
 @section('scripts')
     @vite('resources/js/reserva.js')
-    <script src="https://challenges.cloudflare.com/turnstile/v0/api.js" async defer></script>
+    <script src="https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit" async defer></script>
 @endsection

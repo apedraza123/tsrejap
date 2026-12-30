@@ -30,6 +30,30 @@ function formatearFechaHumana(iso) {
     });
 }
 
+// Puente global seguro para callbacks de Cloudflare Turnstile (compatible con bundling ESM de Vite)
+const turnstileBridge = {
+    onSuccess: null,
+    onInvalidated: null,
+};
+
+window.onReservaTurnstileSuccess = function (token) {
+    if (typeof turnstileBridge.onSuccess === "function") {
+        turnstileBridge.onSuccess(token);
+    }
+};
+
+window.onReservaTurnstileExpired = function () {
+    if (typeof turnstileBridge.onInvalidated === "function") {
+        turnstileBridge.onInvalidated("El desafío de seguridad expiró. Por favor, vuelva a verificar.");
+    }
+};
+
+window.onReservaTurnstileError = function () {
+    if (typeof turnstileBridge.onInvalidated === "function") {
+        turnstileBridge.onInvalidated("No fue posible validar el desafío de seguridad. Intente nuevamente.");
+    }
+};
+
 document.addEventListener("DOMContentLoaded", () => {
     const root = document.getElementById("reserva-wizard-root");
     const form = document.getElementById("form-pre-reserva");
@@ -42,7 +66,10 @@ document.addEventListener("DOMContentLoaded", () => {
         estadoFechas: null,
         requisitosCargadosPara: null,
         tieneRequisitos: false,
-        turnstileTokenOk: false,
+        turnstileWidgetId: null,
+        turnstileToken: "",
+        turnstileDomSynced: false,
+        enviando: false,
         calendario: null,
     };
 
@@ -163,6 +190,7 @@ document.addEventListener("DOMContentLoaded", () => {
 
         if (destino === 4) {
             poblarResumenConfirmacion();
+            asegurarTurnstileRenderizado();
             actualizarBotonFinal();
         }
 
@@ -753,26 +781,141 @@ document.addEventListener("DOMContentLoaded", () => {
         setTxt("resumen-email", (emailInput?.value || "").trim().toLowerCase());
     }
 
+    const turnstileWidget = document.getElementById("turnstile-widget");
+    let turnstileWaitTimer = null;
+
+    function obtenerTokenTurnstile() {
+        const turnstileInput = form.querySelector('[name="cf-turnstile-response"]');
+        const domToken =
+            turnstileInput && typeof turnstileInput.value === "string"
+                ? turnstileInput.value.trim()
+                : "";
+
+        let apiToken = "";
+        if (
+            state.turnstileWidgetId !== null &&
+            window.turnstile &&
+            typeof window.turnstile.getResponse === "function"
+        ) {
+            try {
+                const resp = window.turnstile.getResponse(state.turnstileWidgetId);
+                if (typeof resp === "string") {
+                    apiToken = resp.trim();
+                }
+            } catch (_e) {
+                apiToken = "";
+            }
+        }
+
+        if (domToken || apiToken) {
+            state.turnstileDomSynced = true;
+        } else if (state.turnstileDomSynced) {
+            // Si ya estuvo sincronizado y el widget limpió el token (expiración/reset), invalidar estado local
+            state.turnstileToken = "";
+            state.turnstileDomSynced = false;
+        }
+
+        return apiToken || domToken || state.turnstileToken || "";
+    }
+
     function tieneTurnstileValido() {
-        const turnstileInput = document.querySelector('[name="cf-turnstile-response"]');
-        return Boolean(turnstileInput && turnstileInput.value.trim() !== "");
+        return obtenerTokenTurnstile().length > 0;
     }
 
     function actualizarBotonFinal() {
-        if (!btnRegistrar) return;
-        btnRegistrar.disabled = !(state.turnstileTokenOk || tieneTurnstileValido());
+        if (!btnRegistrar || state.enviando) return;
+        btnRegistrar.disabled = !tieneTurnstileValido();
     }
 
-    window.onReservaTurnstileSuccess = function () {
-        state.turnstileTokenOk = true;
+    function manejarTurnstileExito(token) {
+        state.turnstileToken = typeof token === "string" ? token.trim() : "";
+        const turnstileInput = form.querySelector('[name="cf-turnstile-response"]');
+        if (turnstileInput && state.turnstileToken && !turnstileInput.value) {
+            turnstileInput.value = state.turnstileToken;
+        }
         setStepError(4, "");
         actualizarBotonFinal();
-    };
+    }
 
-    window.onReservaTurnstileExpired = function () {
-        state.turnstileTokenOk = false;
+    function manejarTurnstileInvalido(mensaje = "") {
+        state.turnstileToken = "";
+        state.turnstileDomSynced = false;
+        const turnstileInput = form.querySelector('[name="cf-turnstile-response"]');
+        if (turnstileInput) {
+            turnstileInput.value = "";
+        }
+        if (mensaje && state.step === 4) {
+            setStepError(4, mensaje);
+        }
         actualizarBotonFinal();
-    };
+    }
+
+    turnstileBridge.onSuccess = manejarTurnstileExito;
+    turnstileBridge.onInvalidated = manejarTurnstileInvalido;
+
+    function renderizarTurnstileExplicito() {
+        if (!turnstileWidget) return false;
+        if (state.turnstileWidgetId !== null) return true;
+
+        const sitekey = (turnstileWidget.dataset.sitekey || "").trim();
+        if (!sitekey) {
+            setStepError(4, "La verificación de seguridad no está disponible en este momento.");
+            actualizarBotonFinal();
+            return true;
+        }
+
+        if (!window.turnstile || typeof window.turnstile.render !== "function") {
+            return false;
+        }
+
+        // Si existiera un iframe previo por restauración del navegador, limpiamos contenedor
+        while (turnstileWidget.firstChild) {
+            turnstileWidget.removeChild(turnstileWidget.firstChild);
+        }
+
+        state.turnstileWidgetId = window.turnstile.render(turnstileWidget, {
+            sitekey,
+            theme: "light",
+            callback: (token) => manejarTurnstileExito(token),
+            "expired-callback": () =>
+                manejarTurnstileInvalido("La verificación de seguridad expiró. Por favor, márquela nuevamente."),
+            "error-callback": () =>
+                manejarTurnstileInvalido("No se pudo completar la verificación de seguridad. Intente de nuevo."),
+            "timeout-callback": () =>
+                manejarTurnstileInvalido("El tiempo de verificación agotó su espera. Vuelva a intentarlo."),
+        });
+
+        actualizarBotonFinal();
+        return true;
+    }
+
+    function asegurarTurnstileRenderizado() {
+        if (renderizarTurnstileExplicito()) {
+            if (turnstileWaitTimer) {
+                clearInterval(turnstileWaitTimer);
+                turnstileWaitTimer = null;
+            }
+            return;
+        }
+
+        if (turnstileWaitTimer) return;
+
+        let intentos = 0;
+        turnstileWaitTimer = setInterval(() => {
+            intentos += 1;
+            if (renderizarTurnstileExplicito() || intentos >= 100) {
+                clearInterval(turnstileWaitTimer);
+                turnstileWaitTimer = null;
+            }
+        }, 150);
+    }
+
+    // Respaldo reactivo mientras el ciudadano permanece en el Paso 4
+    setInterval(() => {
+        if (state.step === 4 && !state.enviando) {
+            actualizarBotonFinal();
+        }
+    }, 350);
 
     // =========================================================================
     // EVENT LISTENERS
@@ -868,6 +1011,7 @@ document.addEventListener("DOMContentLoaded", () => {
             return;
         }
 
+        state.enviando = true;
         if (btnRegistrar) {
             btnRegistrar.disabled = true;
             btnRegistrar.textContent = "Enviando código...";

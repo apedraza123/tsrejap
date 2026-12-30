@@ -97,7 +97,7 @@ class DayPolicy
             return $this->respuesta();
         }
 
-        $this->calcularCapacidad($ignorarPreReservaId);
+        $this->calcularCapacidad($ignorarPreReservaId, $forUpdate);
 
         if (! $this->estaAbierto()) {
             return $this->respuesta();
@@ -130,9 +130,9 @@ class DayPolicy
         if ($forUpdate) {
             $query = Sucursal::query();
             $sucursal = $sucursalId !== null
-                ? $query->whereKey($sucursalId)->lockForUpdate()->first()
-                : $query->where('codigo', Sucursal::CODIGO_DEFAULT)->lockForUpdate()->first()
-                    ?? Sucursal::query()->orderBy('id')->lockForUpdate()->first();
+                ? $query->whereKey($sucursalId)->first()
+                : ($query->where('codigo', Sucursal::CODIGO_DEFAULT)->first()
+                    ?? Sucursal::query()->orderBy('id')->first());
         } else {
             $cacheKey = "day_policy:v{$version}:sucursal:" . ($sucursalId ?? 'default');
             $sucursal = Cache::remember($cacheKey, now()->addMinutes(10), function () use ($sucursalId) {
@@ -238,11 +238,16 @@ class DayPolicy
             ->first();
 
         if (! $mejor) {
+            // Fallback: si el día no tiene fila de capacidad configurada, serializar sobre la fila de sucursal
+            if ($forUpdate) {
+                Sucursal::whereKey($this->sucursal->id)->lockForUpdate()->first();
+            }
             $this->cerrar(self::MOTIVO_SIN_CAPACIDAD_CFG);
             return;
         }
 
-        // Candado pesimista por PK para serializar verificaciones e inserciones concurrentes de cupo
+        // Candado pesimista exclusivo por PK sobre la fila efectiva de `capacidades`
+        // para serializar verificaciones e inserciones concurrentes sin bloquear globalmente `sucursales`
         if ($forUpdate) {
             $mejor = Capacidad::whereKey($mejor->id)->lockForUpdate()->first() ?? $mejor;
         }
@@ -347,10 +352,10 @@ class DayPolicy
         }
     }
 
-    private function calcularCapacidad(?int $ignorarPreReservaId = null): void
+    private function calcularCapacidad(?int $ignorarPreReservaId = null, bool $forUpdate = false): void
     {
-        $this->contarFichas();
-        $this->contarPreReservas($ignorarPreReservaId);
+        $this->contarFichas($forUpdate);
+        $this->contarPreReservas($ignorarPreReservaId, $forUpdate);
 
         $this->cuposOcupados = $this->fichasConfirmadas + $this->preReservasActivas;
 
@@ -361,8 +366,10 @@ class DayPolicy
 
     /**
      * Cuenta fichas activas/atendidas de la fecha excluyendo estados Cancelado/Anulado.
+     * Cuando $forUpdate = true usa lectura actual (FOR UPDATE) para evitar snapshots obsoletos
+     * bajo REPEATABLE-READ cuando no se bloquea globalmente la fila de `sucursales`.
      */
-    private function contarFichas(): void
+    private function contarFichas(bool $forUpdate = false): void
     {
         $fechaStr = $this->fecha->toDateString();
         $idsExcluidos = $this->estadosFichaCanceladosIds();
@@ -378,13 +385,16 @@ class DayPolicy
                         ->orWhereNotIn('estado_id', $idsExcluidos);
                 });
             })
+            ->when($forUpdate, fn ($q) => $q->lockForUpdate())
             ->count();
     }
 
     /**
      * Cuenta pre-reservas vigentes que mantienen cupo retenido (PENDIENTE_OTP u OTP_VALIDADO y no expiradas).
+     * Cuando $forUpdate = true usa lectura actual (FOR UPDATE) para evitar snapshots obsoletos
+     * bajo REPEATABLE-READ.
      */
-    private function contarPreReservas(?int $ignorarPreReservaId = null): void
+    private function contarPreReservas(?int $ignorarPreReservaId = null, bool $forUpdate = false): void
     {
         $fechaStr = $this->fecha->toDateString();
         $idsRetienenCupo = $this->estadosPreReservaActivosIds();
@@ -402,6 +412,7 @@ class DayPolicy
             ->where('expires_at', '>', now())
             ->when($procScope !== null, fn ($q) => $q->where('servicio_id', $procScope))
             ->when($ignorarPreReservaId !== null, fn ($q) => $q->where('id', '!=', $ignorarPreReservaId))
+            ->when($forUpdate, fn ($q) => $q->lockForUpdate())
             ->count();
     }
 

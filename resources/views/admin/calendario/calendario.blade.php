@@ -10,6 +10,12 @@
         </div>
     @endif
 
+    @if(session('warning'))
+        <div class="rounded-xl bg-amber-50 border border-amber-300 p-4 text-sm text-amber-900 font-medium">
+            {{ session('warning') }}
+        </div>
+    @endif
+
     @if($errors->any())
         <div class="rounded-xl bg-red-50 border border-red-200 p-4 text-sm text-red-800">
             <ul class="list-disc pl-5 space-y-0.5 text-xs">
@@ -63,8 +69,18 @@
             </div>
             <div class="tricolor-bar" aria-hidden="true"></div>
 
-            <form method="POST" action="{{ route('admin.calendario.bloqueos.store') }}" class="p-5 space-y-4">
+            <form
+                id="form-bloqueo-calendario"
+                method="POST"
+                action="{{ route('admin.calendario.bloqueos.store') }}"
+                class="p-5 space-y-4"
+                data-sucursal-id="{{ $sucursal->id }}"
+                data-dias-cerrados-global='@json($diasCerradosGlobal)'
+                data-dias-cerrados-por-servicio='@json($diasCerradosPorServicio)'
+                data-feriados-detalle='@json($feriadosDetalle)'
+            >
                 @csrf
+                <input type="hidden" id="b_incluir_no_habiles" name="incluir_no_habiles" value="">
 
                 <div>
                     <label for="b_tipo" class="block text-xs font-bold uppercase tracking-wide text-slate-700 mb-1">Tipo de Regla</label>
@@ -203,4 +219,140 @@
 @section('scripts')
     <script src="https://cdn.jsdelivr.net/npm/fullcalendar@6.1.8/index.global.min.js"></script>
     @vite(['resources/js/adminCalendario.js'])
+    <script>
+        document.addEventListener('DOMContentLoaded', () => {
+            const form = document.getElementById('form-bloqueo-calendario');
+            if (!form) return;
+
+            const sucursalId = Number(form.dataset.sucursalId || 0);
+            const incluirInput = document.getElementById('b_incluir_no_habiles');
+            const tipoEl = document.getElementById('b_tipo');
+            const inicioEl = document.getElementById('b_fecha_inicio');
+            const finEl = document.getElementById('b_fecha_fin');
+            const procEl = document.getElementById('b_procedimiento_id');
+            const recurrenteEl = form.querySelector('input[name="recurrente_anual"]');
+            const nacionalEl = form.querySelector('input[name="alcance_nacional"]');
+
+            let diasCerradosGlobal = [];
+            let diasCerradosPorServicio = {};
+            let feriadosDetalle = [];
+
+            try { diasCerradosGlobal = JSON.parse(form.dataset.diasCerradosGlobal || '[]') || []; } catch {}
+            try { diasCerradosPorServicio = JSON.parse(form.dataset.diasCerradosPorServicio || '{}') || {}; } catch {}
+            try { feriadosDetalle = JSON.parse(form.dataset.feriadosDetalle || '[]') || []; } catch {}
+
+            function rangoIncluyeNoHabiles(inicioStr, finStr, procIdStr, esNacional) {
+                const procId = procIdStr ? Number(procIdStr) : null;
+                const diasCerrados = procId !== null && Array.isArray(diasCerradosPorServicio[String(procId)])
+                    ? diasCerradosPorServicio[String(procId)]
+                    : diasCerradosGlobal;
+
+                const feriadosAplicables = feriadosDetalle.filter((f) => {
+                    const matchSucursal = esNacional
+                        ? f.sucursal_id === null
+                        : (f.sucursal_id === null || Number(f.sucursal_id) === sucursalId);
+
+                    const matchProc = procId === null
+                        ? f.procedimiento_id === null
+                        : (f.procedimiento_id === null || Number(f.procedimiento_id) === procId);
+
+                    return matchSucursal && matchProc;
+                });
+
+                const [sy, sm, sd] = inicioStr.split('-').map(Number);
+                const [ey, em, ed] = finStr.split('-').map(Number);
+                const curr = new Date(Date.UTC(sy, sm - 1, sd));
+                const end = new Date(Date.UTC(ey, em - 1, ed));
+
+                while (curr <= end) {
+                    const iso = curr.toISOString().slice(0, 10);
+                    const md = iso.slice(5);
+                    const dow = curr.getUTCDay();
+
+                    if (diasCerrados.includes(dow)) {
+                        return true;
+                    }
+
+                    const esFeriado = feriadosAplicables.some((f) => {
+                        if (f.recurrente_anual) {
+                            const dm = f.dia_mes || (f.fecha_inicio ? f.fecha_inicio.slice(5) : null);
+                            return dm === md;
+                        }
+                        if (!f.fecha_inicio) return false;
+                        const fi = f.fecha_inicio;
+                        const ff = f.fecha_fin || fi;
+                        return iso >= fi && iso <= ff;
+                    });
+
+                    if (esFeriado) {
+                        return true;
+                    }
+
+                    curr.setUTCDate(curr.getUTCDate() + 1);
+                }
+
+                return false;
+            }
+
+            form.addEventListener('submit', async (e) => {
+                if (form.dataset.habConfirmed === '1') {
+                    form.dataset.habConfirmed = '';
+                    return;
+                }
+
+                const tipo = tipoEl?.value || '';
+                const inicioStr = inicioEl?.value || '';
+                const finStr = finEl?.value || inicioStr;
+                const recurrente = Boolean(recurrenteEl?.checked);
+                const esNacional = Boolean(nacionalEl?.checked);
+                const procIdStr = procEl?.value || '';
+
+                // Solo interceptar cuando es rango de más de un día con tipo HABILITACION
+                if (tipo !== 'HABILITACION' || recurrente || !inicioStr || !finStr || inicioStr >= finStr) {
+                    if (incluirInput) incluirInput.value = '';
+                    return;
+                }
+
+                if (!rangoIncluyeNoHabiles(inicioStr, finStr, procIdStr, esNacional)) {
+                    if (incluirInput) incluirInput.value = '0';
+                    return;
+                }
+
+                e.preventDefault();
+
+                if (window.Swal) {
+                    const result = await window.Swal.fire({
+                        icon: 'question',
+                        title: 'El rango incluye días no hábiles',
+                        text: 'Este rango incluye días feriados y/o fines de semana. ¿Desea habilitar también esos días?',
+                        showDenyButton: true,
+                        showCancelButton: true,
+                        confirmButtonText: 'Sí, habilitar todos',
+                        denyButtonText: 'No, solo días hábiles',
+                        cancelButtonText: 'Cancelar',
+                        confirmButtonColor: '#458353',
+                        denyButtonColor: '#64748b',
+                    });
+
+                    if (result.isConfirmed) {
+                        if (incluirInput) incluirInput.value = '1';
+                        form.dataset.habConfirmed = '1';
+                        form.submit();
+                    } else if (result.isDenied) {
+                        if (incluirInput) incluirInput.value = '0';
+                        form.dataset.habConfirmed = '1';
+                        form.submit();
+                    }
+                    return;
+                }
+
+                const habilitarTodos = window.confirm(
+                    'Este rango incluye días feriados y/o fines de semana. ¿Desea habilitar también esos días?'
+                );
+                if (incluirInput) incluirInput.value = habilitarTodos ? '1' : '0';
+                form.dataset.habConfirmed = '1';
+                form.submit();
+            });
+        });
+    </script>
 @endsection

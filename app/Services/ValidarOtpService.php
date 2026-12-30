@@ -17,7 +17,8 @@ class ValidarOtpService implements ValidarOtpServiceInterface
 {
     public function __construct(
         protected ReservaService $reservaService,
-        protected OtpAuditoriaService $otpAuditoriaService
+        protected OtpAuditoriaService $otpAuditoriaService,
+        protected DayPolicy $dayPolicy
     ) {}
 
     /**
@@ -34,9 +35,30 @@ class ValidarOtpService implements ValidarOtpServiceInterface
      */
     public function validar(string $uuid, string $codigoOtp): array
     {
+        $preMeta = PreReserva::query()
+            ->select(['id', 'uuid', 'sucursal_id', 'servicio_id', 'fecha'])
+            ->where('uuid', $uuid)
+            ->firstOrFail();
+
         $excepcionPrevia = null;
 
-        $resultado = DB::transaction(function () use ($uuid, $codigoOtp, &$excepcionPrevia): array {
+        $resultado = DB::transaction(function () use ($uuid, $codigoOtp, $preMeta, &$excepcionPrevia): array {
+            $excepcionPrevia = null;
+
+            // Orden canónico de adquisición de locks (alineado con PreReservaService::crear y ReservaService::registrar):
+            // 1) Bloquear la fila efectiva de `capacidades` (o `sucursales` como fallback) antes de `pre_reservas`.
+            if ($preMeta->fecha !== null) {
+                $this->dayPolicy->forDate(
+                    date: $preMeta->fecha,
+                    sucursalId: $preMeta->sucursal_id,
+                    procedimientoId: $preMeta->servicio_id,
+                    forUpdate: true,
+                    ignorarPreReservaId: $preMeta->id,
+                    validarVentanaReserva: false
+                );
+            }
+
+            // 2) Bloquear la fila específica de `pre_reservas` por UUID.
             $preReserva = PreReserva::with([
                 'estado',
                 'servicio',
@@ -215,7 +237,7 @@ class ValidarOtpService implements ValidarOtpServiceInterface
             DayPolicy::flushCache($preReserva->sucursal_id, $preReserva->fecha?->toDateString());
 
             return $resultadoConversion;
-        });
+        }, 3);
 
         if ($excepcionPrevia !== null) {
             throw $excepcionPrevia;

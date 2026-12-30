@@ -54,7 +54,9 @@ class PreReservaService
 
         $this->validarVigenciaCodigoExterno($servicio, $datos, $sucursal->timezone);
 
-        return DB::transaction(function () use ($datos, $config, $sucursal, $servicio, $tipoDocumentoId): PreReserva {
+        $otpPlano = null;
+
+        $preReserva = DB::transaction(function () use ($datos, $config, $sucursal, $servicio, $tipoDocumentoId, &$otpPlano): PreReserva {
             // 1. Bloqueo pesimista de capacidad y verificación atómica de cupo disponible
             $this->validarDisponibilidadAtomica(
                 (string) $datos['fecha'],
@@ -71,6 +73,7 @@ class PreReservaService
             $estado       = $this->obtenerEstadoPendiente();
             $expiraciones = $this->calcularExpiraciones($config);
             $otpInfo      = $this->otpService->generar();
+            $otpPlano     = $otpInfo->codigoPlano;
 
             $datosPersistencia = $this->prepararDatosPersistencia(
                 $datos,
@@ -83,10 +86,13 @@ class PreReservaService
 
             DayPolicy::flushCache($sucursal->id, (string) $datos['fecha']);
 
-            event(new PreReservaCreada($preReserva, $otpInfo->codigoPlano));
-
             return $preReserva;
-        });
+        }, 3);
+
+        // Disparar el evento fuera de la transacción para que el envío SMTP no retenga locks FOR UPDATE
+        event(new PreReservaCreada($preReserva, (string) $otpPlano));
+
+        return $preReserva;
     }
 
     /*

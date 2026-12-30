@@ -6,8 +6,6 @@ namespace App\Http\Controllers\Admin;
 
 use App\Http\Controllers\Controller;
 use App\Http\Requests\BuscarConsultaRequest;
-use App\Models\Ficha;
-use App\Models\Persona;
 use App\Models\Sucursal;
 use App\Models\TipoDocumento;
 use App\Services\ConsultaService;
@@ -43,14 +41,16 @@ class ConsultaController extends Controller
         $res = $this->consultaService->buscarPorCI(
             $v['ci'],
             $v['ci_ext'] ?? null,
-            isset($v['tipo_documento_id']) ? (int) $v['tipo_documento_id'] : null
+            isset($v['tipo_documento_id']) ? (int) $v['tipo_documento_id'] : null,
+            $v['tipo_documento'] ?? null,
+            true
         );
 
         if (! $res['success']) {
             return back()->with('error', $res['message']);
         }
 
-        $res = $this->adjuntarUrlPdfAdmin($res, $v['ci']);
+        $res = $this->adjuntarUrlPdfAdmin($res);
 
         $user = Auth::user();
         $sucursal = ($user && $user->sucursal_id)
@@ -77,37 +77,32 @@ class ConsultaController extends Controller
         $res = $this->consultaService->buscarPorCI(
             $v['ci'],
             $v['ci_ext'] ?? null,
-            isset($v['tipo_documento_id']) ? (int) $v['tipo_documento_id'] : null
+            isset($v['tipo_documento_id']) ? (int) $v['tipo_documento_id'] : null,
+            $v['tipo_documento'] ?? null,
+            true
         );
 
         if (! empty($res['success'])) {
-            $res = $this->adjuntarUrlPdfAdmin($res, $v['ci']);
+            $res = $this->adjuntarUrlPdfAdmin($res);
         }
 
         return response()->json($res, 200);
     }
 
-    private function adjuntarUrlPdfAdmin(array $res, string $ci): array
+    private function adjuntarUrlPdfAdmin(array $res): array
     {
-        $persona = Persona::where('ci', strtoupper(trim($ci)))->first();
-        if (! $persona) {
-            return $res;
-        }
+        $meta = $res['_admin_meta'] ?? null;
+        unset($res['_admin_meta']);
 
-        $ficha = Ficha::where('persona_id', $persona->id)
-            ->latest('fecha_reserva')
-            ->latest('id')
-            ->first();
-
-        if ($ficha && isset($res['ficha']) && is_array($res['ficha'])) {
+        if (is_array($meta) && ! empty($meta['ficha_id']) && isset($res['ficha']) && is_array($res['ficha'])) {
             $res['ficha']['pdf_url'] = URL::temporarySignedRoute(
                 'admin.reserva.pdf',
                 now()->addMinutes(60),
                 [
-                    'ficha'  => $ficha->id,
-                    'ci'     => $persona->ci,
-                    'numero' => $ficha->numero_ficha,
-                    'fecha'  => $ficha->fecha_reserva?->format('Y-m-d'),
+                    'ficha'  => (int) $meta['ficha_id'],
+                    'ci'     => $meta['ci'],
+                    'numero' => $meta['numero_ficha'],
+                    'fecha'  => $meta['fecha_reserva'],
                 ]
             );
         }

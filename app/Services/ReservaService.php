@@ -31,7 +31,7 @@ class ReservaService
     {
         $fechaRaw   = $data['fecha'] ?? '';
         $servicioId = isset($data['servicio_id']) ? (int) $data['servicio_id'] : 0;
-        $ci         = strtoupper(trim((string) ($data['ci'] ?? '')));
+        $ci         = str_replace(' ', '', strtoupper(trim((string) ($data['ci'] ?? ''))));
 
         if (! $fechaRaw || $servicioId <= 0 || $ci === '') {
             return ['status' => 'error', 'message' => 'Datos incompletos.'];
@@ -64,9 +64,8 @@ class ReservaService
         $nombre = trim((string) ($data['nombre'] ?? ''));
         $ap     = trim((string) ($data['apellido_paterno'] ?? ''));
         $am     = trim((string) ($data['apellido_materno'] ?? ''));
-        $ciExt  = ($esCi && ! empty($data['ci_ext']))
-            ? strtoupper(trim((string) $data['ci_ext']))
-            : null;
+        $ciExtClean = str_replace(' ', '', strtoupper(trim((string) ($data['ci_ext'] ?? ''))));
+        $ciExt      = ($esCi && $ciExtClean !== '') ? $ciExtClean : null;
 
         $idCategoria = (int) ($data['tipo_persona_id'] ?? 5);
         $categoria   = TipoPersona::find($idCategoria);
@@ -274,7 +273,7 @@ class ReservaService
                 }
             }
 
-            $ci              = strtoupper(trim((string) $preReserva->ci));
+            $ci              = str_replace(' ', '', strtoupper(trim((string) $preReserva->ci)));
             $tipoDocumentoId = (int) $preReserva->tipo_documento_id;
             $correo          = strtolower(trim((string) $preReserva->email));
 
@@ -346,9 +345,8 @@ class ReservaService
             $persona->apellido_materno  = ! empty($preReserva->apellido_materno)
                 ? trim((string) $preReserva->apellido_materno)
                 : null;
-            $persona->ci_ext = ! empty($preReserva->ci_ext)
-                ? strtoupper(trim((string) $preReserva->ci_ext))
-                : null;
+            $ciExtClean      = str_replace(' ', '', strtoupper(trim((string) ($preReserva->ci_ext ?? ''))));
+            $persona->ci_ext = $ciExtClean !== '' ? $ciExtClean : null;
             $persona->save();
 
             $datos = [

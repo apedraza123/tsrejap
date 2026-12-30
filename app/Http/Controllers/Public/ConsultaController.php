@@ -25,7 +25,12 @@ class ConsultaController extends Controller
     public function buscar(BuscarConsultaRequest $request)
     {
         $v   = $request->validated();
-        $res = $this->consultaService->buscarPorDocumento($v['ci'], $v['ci_ext'] ?? null);
+        $res = $this->consultaService->buscarPorDocumento(
+            $v['ci'],
+            $v['ci_ext'] ?? null,
+            isset($v['tipo_documento_id']) ? (int) $v['tipo_documento_id'] : null,
+            $v['tipo_documento'] ?? null
+        );
 
         if (! $res['success']) {
             return back()->with('error', $res['message']);
@@ -44,7 +49,12 @@ class ConsultaController extends Controller
     public function buscarJson(BuscarConsultaRequest $request)
     {
         $v   = $request->validated();
-        $res = $this->consultaService->buscarPorDocumento($v['ci'], $v['ci_ext'] ?? null);
+        $res = $this->consultaService->buscarPorDocumento(
+            $v['ci'],
+            $v['ci_ext'] ?? null,
+            isset($v['tipo_documento_id']) ? (int) $v['tipo_documento_id'] : null,
+            $v['tipo_documento'] ?? null
+        );
 
         return response()->json($res, 200);
     }

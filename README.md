@@ -1,66 +1,57 @@
-<p align="center"><a href="https://laravel.com" target="_blank"><img src="https://raw.githubusercontent.com/laravel/art/master/logo-lockup/5%20SVG/2%20CMYK/1%20Full%20Color/laravel-logolockup-cmyk-red.svg" width="400" alt="Laravel Logo"></a></p>
+# Sistema Institucional de Reserva y Gestión de Fichas
 
-<p align="center">
-<a href="https://github.com/laravel/framework/actions"><img src="https://github.com/laravel/framework/workflows/tests/badge.svg" alt="Build Status"></a>
-<a href="https://packagist.org/packages/laravel/framework"><img src="https://img.shields.io/packagist/dt/laravel/framework" alt="Total Downloads"></a>
-<a href="https://packagist.org/packages/laravel/framework"><img src="https://img.shields.io/packagist/v/laravel/framework" alt="Latest Stable Version"></a>
-<a href="https://packagist.org/packages/laravel/framework"><img src="https://img.shields.io/packagist/l/laravel/framework" alt="License"></a>
-</p>
+Plataforma web para la reserva ciudadana de fichas con verificación OTP por correo electrónico, consulta pública con comprobantes PDF firmados y panel administrativo/operativo parametrizado para el **Consejo de la Magistratura**.
 
-## About Laravel
+---
 
-Laravel is a web application framework with expressive, elegant syntax. We believe development must be an enjoyable and creative experience to be truly fulfilling. Laravel takes the pain out of development by easing common tasks used in many web projects, such as:
+## Características Principales
 
-- [Simple, fast routing engine](https://laravel.com/docs/routing).
-- [Powerful dependency injection container](https://laravel.com/docs/container).
-- Multiple back-ends for [session](https://laravel.com/docs/session) and [cache](https://laravel.com/docs/cache) storage.
-- Expressive, intuitive [database ORM](https://laravel.com/docs/eloquent).
-- Database agnostic [schema migrations](https://laravel.com/docs/migrations).
-- [Robust background job processing](https://laravel.com/docs/queues).
-- [Real-time event broadcasting](https://laravel.com/docs/broadcasting).
+- **Flujo Ciudadano Mobile-First (`/reserva` y `/consulta`):**
+  - Asistente de reserva en 4 pasos con buscador de servicios en tiempo real, calendario con cupos disponibles dinámicos, validación documental (`CI` con complemento opcional, `PASAPORTE`, `C. EXT.`) y protección *fail-closed* con **Cloudflare Turnstile**.
+  - Confirmación mediante código **OTP** enviado por SMTP (configurado exclusivamente en `.env`), control de intentos/reenvíos y auditoría en `otp_auditorias`.
+  - Emisión y descarga de comprobantes PDF institucionales mediante **URLs temporales firmadas** (`signed`).
+- **Blindaje Transaccional y Esquema Parametrizable:**
+  - Asignación atómica de cupos y correlativos mediante `DB::transaction()` y bloqueos pesimistas `SELECT ... FOR UPDATE` sobre `capacidades` y `ficha_counters` (sin condiciones de carrera ni procedimientos almacenados legacy).
+  - Parametrización multicriterio en tablas `sucursales`, `servicios` (tiempos por ficha, días de entrega, vigencia de código externo), `capacidades` (semanales y por fecha específica) y `bloqueos` (`FERIADO`, `BLOQUEO`, `HABILITACION`).
+- **Panel de Operadores y Administración (`/dashboard/operador` y `/admin/*`):**
+  - Atención por orden de prioridad configurable (ratio preferencial N:1 por sucursal) con sincronización en vivo.
+  - Reserva y consulta interna asistida con comprobantes firmados (`admin.reserva.pdf`), reportes gerenciales en PDF y exportaciones CSV protegidas contra *formula injection*.
+  - Separación estricta de responsabilidades Frontend: vistas Blade limpias, hojas de estilo dedicadas (`resources/css/`) y módulos JavaScript en `resources/js/` sin `innerHTML` inseguro.
 
-Laravel is accessible, powerful, and provides tools required for large, robust applications.
+---
 
-## Learning Laravel
+## Arquitectura en Docker
 
-Laravel has the most extensive and thorough [documentation](https://laravel.com/docs) and video tutorial library of all modern web application frameworks, making it a breeze to get started with the framework.
+- **`fichas_app`**: Aplicación Laravel 10 (PHP 8.1 + Apache).
+- **`fichas_mariadb`**: Base de datos MariaDB 10.4.32 (`fichas_db`), publicada únicamente en `127.0.0.1`.
+- **`fichas_phpmyadmin`**: Cliente de administración local en `127.0.0.1`.
 
-You may also try the [Laravel Bootcamp](https://bootcamp.laravel.com), where you will be guided through building a modern Laravel application from scratch.
+---
 
-If you don't feel like reading, [Laracasts](https://laracasts.com) can help. Laracasts contains thousands of video tutorials on a range of topics including Laravel, modern PHP, unit testing, and JavaScript. Boost your skills by digging into our comprehensive video library.
+## Inicio Rápido (Desarrollo Local)
 
-## Laravel Sponsors
+```bash
+# 1. Preparar variables de entorno
+cp .env.example .env
 
-We would like to extend our thanks to the following sponsors for funding Laravel development. If you are interested in becoming a sponsor, please visit the [Laravel Partners program](https://partners.laravel.com).
+# 2. Levantar contenedores
+docker compose up -d --build
 
-### Premium Partners
+# 3. Instalar dependencias PHP, generar APP_KEY y migrar con seeders
+docker exec -it fichas_app composer install
+docker exec -it fichas_app php artisan key:generate
+docker exec -it fichas_app php artisan migrate --seed
 
-- **[Vehikl](https://vehikl.com/)**
-- **[Tighten Co.](https://tighten.co)**
-- **[WebReinvent](https://webreinvent.com/)**
-- **[Kirschbaum Development Group](https://kirschbaumdevelopment.com)**
-- **[64 Robots](https://64robots.com)**
-- **[Curotec](https://www.curotec.com/services/technologies/laravel/)**
-- **[Cyber-Duck](https://cyber-duck.co.uk)**
-- **[DevSquad](https://devsquad.com/hire-laravel-developers)**
-- **[Jump24](https://jump24.co.uk)**
-- **[Redberry](https://redberry.international/laravel/)**
-- **[Active Logic](https://activelogic.com)**
-- **[byte5](https://byte5.de)**
-- **[OP.GG](https://op.gg)**
+# 4. Instalar dependencias Node y compilar assets Vite
+npm install
+npm run build
 
-## Contributing
+# 5. Limpiar cachés para desarrollo
+docker exec -it fichas_app php artisan optimize:clear
+```
 
-Thank you for considering contributing to the Laravel framework! The contribution guide can be found in the [Laravel documentation](https://laravel.com/docs/contributions).
+---
 
-## Code of Conduct
+## Despliegue en Producción y Respaldos
 
-In order to ensure that the Laravel community is welcoming to all, please review and abide by the [Code of Conduct](https://laravel.com/docs/contributions#code-of-conduct).
-
-## Security Vulnerabilities
-
-If you discover a security vulnerability within Laravel, please send an e-mail to Taylor Otwell via [taylor@laravel.com](mailto:taylor@laravel.com). All security vulnerabilities will be promptly addressed.
-
-## License
-
-The Laravel framework is open-sourced software licensed under the [MIT license](https://opensource.org/licenses/MIT).
+Consulte la guía completa de hardening, variables `.env` productivas, compilación de cachés (`config:cache`, `route:cache`, `view:cache`) y respaldos de `fichas_db` en **[DEPLOY.md](DEPLOY.md)**.

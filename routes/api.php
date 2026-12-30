@@ -1,17 +1,14 @@
 <?php
 
-use Illuminate\Http\Request;
+use App\Http\Controllers\Public\ReservaController as PublicReservaController;
 use Illuminate\Support\Facades\Route;
-use App\Http\Controllers\Public\ReservaController as PublicReservaController; // 
 
-Route::middleware('auth:sanctum')->get('/user', function (Request $request) {
-    return $request->user();
-});
-
-// Calendario (ABIERTO)
+// Disponibilidad y cupos reales por fecha/sucursal/servicio
 Route::get('/estado-fechas/{servicioId?}', [PublicReservaController::class, 'estadoFechas'])
-    ->whereNumber('servicioId')   // opcional, valida número
+    ->whereNumber('servicioId')
     ->name('api.estado-fechas');
-// Servicios requisitos
+
+// Requisitos activos asociados a un servicio
 Route::get('/servicios/{servicioId}/requisitos', [PublicReservaController::class, 'requisitosPorServicio'])
-    ->whereNumber('servicioId');
+    ->whereNumber('servicioId')
+    ->name('api.servicios.requisitos');

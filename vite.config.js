@@ -24,10 +24,10 @@ export default defineConfig({
         }),
     ],
     server: {
-        host: '192.168.0.9',
+        host: process.env.VITE_DEV_HOST || 'localhost',
         port: 5173,
         hmr: {
-            host: '192.168.0.9',
+            host: process.env.VITE_DEV_HOST || 'localhost',
         },
     },
 });

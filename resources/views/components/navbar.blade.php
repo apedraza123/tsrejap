@@ -1,19 +1,15 @@
-<nav>
-    <a href="{{ route('reserva.index') }}">RESERVA</a>
-    <a href="{{ route('consulta.index') }}">CONSULTA</a>
-    <a href="#acerca">ACERCA DE</a>
+<nav class="main-menu">
+    <div class="menu-links">
+        <a href="{{ route('reserva.index') }}" class="{{ request()->routeIs('reserva.*') ? 'active' : '' }}">RESERVA</a>
+        <a href="{{ route('consulta.index') }}" class="{{ request()->routeIs('consulta.*') ? 'active' : '' }}">CONSULTA</a>
+    </div>
 
     @auth
-        @role('Administrador')
-            <a href="{{ route('dashboard.admin') }}">Panel Administrador</a>
-            <a href="{{ route('dashboard.admin.registros') }}">Registros del Día</a>
-        @else
-            <a href="{{ route('dashboard.operador') }}">Panel Operador</a>
-        @endrole
-
-        <form method="POST" action="{{ route('logout') }}" style="display:inline;">
-            @csrf
-            <button type="submit" class="btn-logout">Cerrar sesión</button>
-        </form>
+        <div class="menu-logout">
+            <form method="POST" action="{{ route('logout') }}" class="inline">
+                @csrf
+                <button type="submit" class="btn-logout">Cerrar sesión</button>
+            </form>
+        </div>
     @endauth
 </nav>

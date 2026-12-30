@@ -108,6 +108,178 @@ class DayPolicy
         return $this->respuesta();
     }
 
+    /**
+     * Calcula hasta `$diasHabilesVisibles` días hábiles abiertos hacia adelante a partir de hoy
+     * (omitiendo fines de semana/días cerrados semanalmente, feriados, bloqueos y hoy si ya pasó el corte).
+     *
+     * @return array{fechas_habiles: array<int, string>, max_fecha_horizonte: string, dias_habiles: int}
+     */
+    public function resolverHorizonteCalendario(
+        ?int $sucursalId = null,
+        ?int $procedimientoId = null,
+        ?int $diasHabilesVisibles = null,
+        int $maxDiasCalendario = 90
+    ): array {
+        $sucursal = $sucursalId !== null
+            ? Sucursal::find($sucursalId)
+            : Sucursal::porDefecto();
+
+        $tz           = $sucursal?->timezone ?: config('app.timezone', 'America/La_Paz');
+        $ahora        = Carbon::now($tz);
+        $hoyStr       = $ahora->toDateString();
+        $diasHabiles  = max(1, (int) ($diasHabilesVisibles ?? $sucursal?->dias_habiles_visibles ?? 5));
+        $fechasHabiles = [];
+
+        if (! $sucursal || ! $sucursal->activo) {
+            return [
+                'fechas_habiles'      => [],
+                'max_fecha_horizonte' => $hoyStr,
+                'dias_habiles'        => $diasHabiles,
+            ];
+        }
+
+        $cursor = $ahora->copy()->startOfDay();
+        for ($i = 0; $i < $maxDiasCalendario && count($fechasHabiles) < $diasHabiles; $i++) {
+            $fechaStr = $cursor->toDateString();
+
+            // Evaluar día omitiendo la ventana global (00:15-22:00) para calcular los días hábiles reales
+            // incluso si se consulta fuera de horario; sí respeta el corte de ventanilla si es HOY.
+            $policy = $this->forDate(
+                date: $fechaStr,
+                sucursalId: $sucursal->id,
+                procedimientoId: $procedimientoId,
+                forUpdate: false,
+                ignorarPreReservaId: null,
+                validarVentanaReserva: false
+            );
+
+            if ($policy['abierto']) {
+                $fechasHabiles[] = $fechaStr;
+            }
+
+            $cursor->addDay();
+        }
+
+        return [
+            'fechas_habiles'      => $fechasHabiles,
+            'max_fecha_horizonte' => ! empty($fechasHabiles) ? $fechasHabiles[count($fechasHabiles) - 1] : $hoyStr,
+            'dias_habiles'        => $diasHabiles,
+        ];
+    }
+
+    /**
+     * Resuelve la fecha asignada automáticamente en Modo Siguiente Día Hábil Automático (modo_reserva = 1).
+     * - Fines de semana (sábado/domingo): no se permite sacar fichas.
+     * - Ventana global cerrada (antes de apertura o después de cierre): bloqueado.
+     * - Lunes a viernes dentro de ventana: asigna HOY si está antes del corte y tiene cupo;
+     *   caso contrario busca el siguiente día hábil (saltando fines de semana, feriados, bloqueos y días llenos).
+     *
+     * @return array{permitido: bool, fecha: ?string, motivo: ?string, cupos_disponibles: int, cupo_maximo: int, hora_inicio: ?string, hora_fin: ?string}
+     */
+    public function resolverSiguienteDiaHabilAutomatico(
+        ?int $sucursalId = null,
+        ?int $procedimientoId = null,
+        int $maxDiasBusqueda = 60
+    ): array {
+        $sucursal = $sucursalId !== null
+            ? Sucursal::find($sucursalId)
+            : Sucursal::porDefecto();
+
+        if (! $sucursal || ! $sucursal->activo) {
+            return [
+                'permitido'         => false,
+                'fecha'             => null,
+                'motivo'            => self::MOTIVO_SUCURSAL_INACTIVA,
+                'cupos_disponibles' => 0,
+                'cupo_maximo'       => 0,
+                'hora_inicio'       => null,
+                'hora_fin'          => null,
+            ];
+        }
+
+        $tz         = $sucursal->timezone ?: config('app.timezone', 'America/La_Paz');
+        $ahora      = Carbon::now($tz);
+        $horaActual = $ahora->format('H:i:s');
+
+        if ($ahora->isWeekend()) {
+            return [
+                'permitido'         => false,
+                'fecha'             => null,
+                'motivo'            => 'Las reservas no están habilitadas en fin de semana.',
+                'cupos_disponibles' => 0,
+                'cupo_maximo'       => 0,
+                'hora_inicio'       => null,
+                'hora_fin'          => null,
+            ];
+        }
+
+        if ($horaActual < $sucursal->hora_apertura_reserva) {
+            return [
+                'permitido'         => false,
+                'fecha'             => null,
+                'motivo'            => self::MOTIVO_AUN_NO_ABIERTO,
+                'cupos_disponibles' => 0,
+                'cupo_maximo'       => 0,
+                'hora_inicio'       => null,
+                'hora_fin'          => null,
+            ];
+        }
+
+        if ($horaActual >= $sucursal->hora_cierre_reserva) {
+            return [
+                'permitido'         => false,
+                'fecha'             => null,
+                'motivo'            => self::MOTIVO_YA_FINALIZO,
+                'cupos_disponibles' => 0,
+                'cupo_maximo'       => 0,
+                'hora_inicio'       => null,
+                'hora_fin'          => null,
+            ];
+        }
+
+        $cursor = $ahora->copy()->startOfDay();
+        for ($i = 0; $i < $maxDiasBusqueda; $i++) {
+            if ($cursor->isWeekend()) {
+                $cursor->addDay();
+                continue;
+            }
+
+            $fechaStr = $cursor->toDateString();
+            $policy   = $this->forDate(
+                date: $fechaStr,
+                sucursalId: $sucursal->id,
+                procedimientoId: $procedimientoId,
+                forUpdate: false,
+                ignorarPreReservaId: null,
+                validarVentanaReserva: true
+            );
+
+            if ($policy['abierto'] && $policy['cupos_disponibles'] > 0) {
+                return [
+                    'permitido'         => true,
+                    'fecha'             => $fechaStr,
+                    'motivo'            => null,
+                    'cupos_disponibles' => (int) $policy['cupos_disponibles'],
+                    'cupo_maximo'       => (int) $policy['capacidad'],
+                    'hora_inicio'       => substr((string) $policy['hora_inicio'], 0, 5),
+                    'hora_fin'          => substr((string) $policy['corte_hora'], 0, 5),
+                ];
+            }
+
+            $cursor->addDay();
+        }
+
+        return [
+            'permitido'         => false,
+            'fecha'             => null,
+            'motivo'            => 'No existen cupos ni días hábiles disponibles próximamente.',
+            'cupos_disponibles' => 0,
+            'cupo_maximo'       => 0,
+            'hora_inicio'       => null,
+            'hora_fin'          => null,
+        ];
+    }
+
     private function inicializar(
         DateTimeInterface|string $date,
         ?int $sucursalId,

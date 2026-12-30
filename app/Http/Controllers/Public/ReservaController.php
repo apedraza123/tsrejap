@@ -10,6 +10,7 @@ use App\Http\Controllers\Controller;
 use App\Http\Requests\StorePreReservaRequest;
 use App\Models\Bloqueo;
 use App\Models\Capacidad;
+use App\Models\Configuracion;
 use App\Models\Estado;
 use App\Models\EstadoPreReserva;
 use App\Models\Ficha;
@@ -18,6 +19,7 @@ use App\Models\Servicio;
 use App\Models\Sucursal;
 use App\Models\TipoDocumento;
 use App\Models\TipoPersona;
+use App\Services\DayPolicy;
 use App\Services\PreReservaService;
 use Barryvdh\DomPDF\Facade\Pdf;
 use Carbon\Carbon;
@@ -31,7 +33,8 @@ use Illuminate\View\View;
 class ReservaController extends Controller
 {
     public function __construct(
-        private PreReservaService $preReservaService
+        private PreReservaService $preReservaService,
+        private DayPolicy $dayPolicy
     ) {}
 
     public function index(Request $request): View
@@ -220,6 +223,21 @@ class ReservaController extends Controller
 
         $diasBloqueadosSemana = $this->obtenerDiasInhabilesSemana($sucursal->id, $procId);
 
+        $config              = Configuracion::first();
+        $modoReserva         = (int) ($config?->modo_reserva ?? 0);
+        $diasHabilesVisibles = max(1, (int) ($sucursal->dias_habiles_visibles ?: ($config?->dias_habiles_visibles ?? 5)));
+
+        $horizonte = $this->dayPolicy->resolverHorizonteCalendario(
+            sucursalId: $sucursal->id,
+            procedimientoId: $procId,
+            diasHabilesVisibles: $diasHabilesVisibles
+        );
+        $maxFechaHorizonte = $horizonte['max_fecha_horizonte'];
+
+        $fechaAsignadaAuto = $modoReserva === 1
+            ? $this->dayPolicy->resolverSiguienteDiaHabilAutomatico($sucursal->id, $procId)
+            : null;
+
         $horaActual = $ahoraSucursal->format('H:i:s');
         $ventanaAbierta = $horaActual >= $sucursal->hora_apertura_reserva
             && $horaActual < $sucursal->hora_cierre_reserva;
@@ -241,11 +259,17 @@ class ReservaController extends Controller
             feriados: $feriados,
             diasBloqueadosSemana: $diasBloqueadosSemana,
             ventanaAbierta: $ventanaAbierta,
-            motivoVentanaCerrada: $motivoVentanaCerrada
+            motivoVentanaCerrada: $motivoVentanaCerrada,
+            modoReserva: $modoReserva,
+            maxFechaHorizonte: $maxFechaHorizonte,
+            fechaAsignadaAuto: $fechaAsignadaAuto
         );
 
         return response()->json([
             'hoy'                  => $hoyStr,
+            'modo_reserva'         => $modoReserva,
+            'max_fecha_horizonte'  => $maxFechaHorizonte,
+            'fecha_asignada_auto'  => $fechaAsignadaAuto,
             'fechasLlenas'         => $fechasLlenas,
             'fechasBloqueadas'     => (object) $fechasBloqueadas,
             'fechasDesbloqueadas'  => array_values($fechasDesbloqueadas),
@@ -259,7 +283,7 @@ class ReservaController extends Controller
                 'direccion'             => $sucursal->direccion,
                 'hora_apertura_reserva' => substr((string) $sucursal->hora_apertura_reserva, 0, 5),
                 'hora_cierre_reserva'   => substr((string) $sucursal->hora_cierre_reserva, 0, 5),
-                'dias_habiles_visibles' => (int) $sucursal->dias_habiles_visibles,
+                'dias_habiles_visibles' => $diasHabilesVisibles,
                 'ventana_abierta'       => $ventanaAbierta,
                 'ventana_motivo'        => $motivoVentanaCerrada,
             ],
@@ -505,7 +529,10 @@ class ReservaController extends Controller
         array $feriados,
         array $diasBloqueadosSemana,
         bool $ventanaAbierta = true,
-        ?string $motivoVentanaCerrada = null
+        ?string $motivoVentanaCerrada = null,
+        int $modoReserva = 0,
+        ?string $maxFechaHorizonte = null,
+        ?array $fechaAsignadaAuto = null
     ): array {
         $sucursalId = $sucursal->id;
 
@@ -597,9 +624,17 @@ class ReservaController extends Controller
 
         $fechasLlenas  = [];
         $cuposPorFecha = [];
-        $horizonteDias = 60;
+        $diasHastaHorizonte = $maxFechaHorizonte
+            ? max(0, Carbon::parse($hoyStr)->startOfDay()->diffInDays(Carbon::parse($maxFechaHorizonte)->startOfDay(), false))
+            : 0;
+        $horizonteDias = ($modoReserva === 0 && $maxFechaHorizonte !== null)
+            ? max($diasHastaHorizonte, 30)
+            : 60;
         $cursor        = Carbon::parse($hoyStr)->startOfDay();
         $horaActualStr = $ahoraSucursal->format('H:i:s');
+        $fechaAutoStr  = ($modoReserva === 1 && ! empty($fechaAsignadaAuto['permitido']))
+            ? (string) ($fechaAsignadaAuto['fecha'] ?? '')
+            : null;
 
         for ($i = 0; $i <= $horizonteDias; $i++) {
             $fStr = $cursor->toDateString();
@@ -639,6 +674,23 @@ class ReservaController extends Controller
                 $fechasLlenas[] = $fStr;
                 $abierto        = false;
                 $motivo         = $motivo ?? 'No existen cupos disponibles.';
+            }
+
+            // En Modo Calendario (modo_reserva = 0), restringir al horizonte de días hábiles visibles
+            if ($modoReserva === 0 && $maxFechaHorizonte !== null && $fStr > $maxFechaHorizonte) {
+                $abierto = false;
+                $motivo  = $motivo ?? 'Fuera del horizonte de reserva habilitado.';
+            }
+
+            // En Modo Siguiente Día Hábil Automático (modo_reserva = 1), solo la fecha asignada por servidor está abierta
+            if ($modoReserva === 1) {
+                if ($fechaAutoStr !== null && $fStr === $fechaAutoStr) {
+                    $abierto = true;
+                    $motivo  = null;
+                } else {
+                    $abierto = false;
+                    $motivo  = $motivo ?? ($fechaAsignadaAuto['motivo'] ?? 'En este modo la fecha se asigna automáticamente.');
+                }
             }
 
             $cuposPorFecha[$fStr] = [

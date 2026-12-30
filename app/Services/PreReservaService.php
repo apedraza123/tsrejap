@@ -55,6 +55,36 @@ class PreReservaService
         $ciExt                = $this->normalizarCiExt($tipoDocumentoId, $datos['ci_ext'] ?? null);
         $datos['ci_ext']      = $ciExt;
 
+        $modoReserva = (int) ($config->modo_reserva ?? 0);
+
+        if ($modoReserva === 1) {
+            // Modo Siguiente Día Hábil Automático: ignorar cualquier fecha enviada por el cliente
+            // y aplicar estrictamente la fecha calculada por el servidor.
+            $auto = $this->dayPolicy->resolverSiguienteDiaHabilAutomatico($sucursal->id, $servicio->id);
+
+            if (! $auto['permitido'] || empty($auto['fecha'])) {
+                throw new CupoNoDisponibleException(
+                    $auto['motivo'] ?: 'No existen cupos ni días hábiles disponibles en este momento.'
+                );
+            }
+
+            $datos['fecha'] = $auto['fecha'];
+        } else {
+            // Modo Calendario: impedir reservas más allá de dias_habiles_visibles por POST manipulado.
+            $diasHabilesVisibles = max(1, (int) ($sucursal->dias_habiles_visibles ?: ($config->dias_habiles_visibles ?? 5)));
+            $horizonte = $this->dayPolicy->resolverHorizonteCalendario(
+                sucursalId: $sucursal->id,
+                procedimientoId: $servicio->id,
+                diasHabilesVisibles: $diasHabilesVisibles
+            );
+
+            if ((string) $datos['fecha'] > $horizonte['max_fecha_horizonte']) {
+                throw new CupoNoDisponibleException(
+                    "La fecha seleccionada supera el horizonte habilitado de {$horizonte['dias_habiles']} día(s) hábil(es)."
+                );
+            }
+        }
+
         $this->validarVigenciaCodigoExterno($servicio, $datos, $sucursal->timezone);
 
         $otpPlano = null;

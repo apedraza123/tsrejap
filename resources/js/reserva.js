@@ -339,6 +339,11 @@ document.addEventListener("DOMContentLoaded", () => {
         const horaLimiteStr = proc?.hora_limite_codigo || state.servicio?.horaLimite || null;
         const fecEmisionVal = (fecApostillaInput?.value || "").trim();
 
+        // Límite por horizonte de días hábiles visibles (Modo Calendario)
+        if (apiData?.max_fecha_horizonte) {
+            maxDateObj = new Date(`${apiData.max_fecha_horizonte}T23:59:59.999`);
+        }
+
         if (requiereCodigo && fecEmisionVal) {
             if (fecEmisionVal > minIso) {
                 minIso = fecEmisionVal;
@@ -360,7 +365,7 @@ document.addEventListener("DOMContentLoaded", () => {
                     }
                 }
                 muerte.setHours(23, 59, 59, 999);
-                maxDateObj = muerte;
+                maxDateObj = maxDateObj ? (muerte < maxDateObj ? muerte : maxDateObj) : muerte;
             }
         }
 
@@ -526,6 +531,36 @@ document.addEventListener("DOMContentLoaded", () => {
                 state.calendario = null;
             }
 
+            // Modo Siguiente Día Hábil Automático (modo_reserva = 1)
+            if (Number(data.modo_reserva) === 1) {
+                calendarioAnchor?.classList.add("hidden");
+                const auto = data.fecha_asignada_auto;
+
+                if (auto && auto.permitido && auto.fecha) {
+                    if (fechaInput) fechaInput.value = auto.fecha;
+                    if (cupoFechaTitulo) {
+                        cupoFechaTitulo.textContent = `Fecha asignada: ${formatearFechaHumana(auto.fecha)}`;
+                    }
+                    if (cupoFechaDetalle) {
+                        cupoFechaDetalle.textContent = `Cupos disponibles: ${auto.cupos_disponibles} de ${auto.cupo_maximo} · Atención de ${auto.hora_inicio} a ${auto.hora_fin}`;
+                    }
+                    setStepError(2, "");
+                } else {
+                    if (fechaInput) fechaInput.value = "";
+                    const msgBloqueo = auto?.motivo || "No es posible reservar en este momento.";
+                    if (cupoFechaTitulo) {
+                        cupoFechaTitulo.textContent = "Reservas no disponibles";
+                    }
+                    if (cupoFechaDetalle) {
+                        cupoFechaDetalle.textContent = msgBloqueo;
+                    }
+                    setStepError(2, msgBloqueo);
+                }
+
+                return true;
+            }
+
+            calendarioAnchor?.classList.remove("hidden");
             const valorPrevio = preservarFechaActual ? (fechaInput?.value || "") : "";
 
             state.calendario = flatpickr(fechaInput, {
@@ -561,6 +596,17 @@ document.addEventListener("DOMContentLoaded", () => {
     }
 
     function validarPaso2() {
+        if (Number(state.estadoFechas?.modo_reserva) === 1) {
+            const auto = state.estadoFechas?.fecha_asignada_auto;
+            if (!auto || !auto.permitido || !auto.fecha) {
+                setStepError(2, auto?.motivo || "No es posible reservar en este momento.");
+                return false;
+            }
+            if (fechaInput) fechaInput.value = auto.fecha;
+            setStepError(2, "");
+            return true;
+        }
+
         const val = (fechaInput?.value || "").trim();
         if (!val) {
             setStepError(2, "Seleccione una fecha disponible en el calendario para continuar.");

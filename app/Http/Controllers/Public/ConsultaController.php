@@ -3,9 +3,10 @@
 namespace App\Http\Controllers\Public;
 
 use App\Http\Controllers\Controller;
-use Illuminate\Http\Request;
-use App\Http\Requests\BuscarConsultaRequest; // Importar Validaciones
-use App\Services\ConsultaService;           // Importar Servicio
+use App\Http\Requests\BuscarConsultaRequest;
+use App\Models\Sucursal;
+use App\Models\TipoDocumento;
+use App\Services\ConsultaService;
 
 class ConsultaController extends Controller
 {
@@ -13,42 +14,38 @@ class ConsultaController extends Controller
 
     public function index()
     {
-        return view('consulta.index');
+        return view('consulta.index', [
+            'sucursal'        => Sucursal::porDefecto(),
+            'tiposDocumentos' => TipoDocumento::where('activo', true)
+                ->orderBy('id', 'asc')
+                ->get(['id', 'nombre', 'sigla']),
+        ]);
     }
 
-    /**
-     * Flujo tradicional (Síncrono)
-     */
     public function buscar(BuscarConsultaRequest $request)
     {
-        $v = $request->validated();
-        
-        // CAMBIO: Ahora usamos buscarPorDocumento (más genérico)
+        $v   = $request->validated();
         $res = $this->consultaService->buscarPorDocumento($v['ci'], $v['ci_ext'] ?? null);
 
-        if (!$res['success']) {
+        if (! $res['success']) {
             return back()->with('error', $res['message']);
         }
 
         return view('consulta.index', [
-            'persona'    => (object) $res['persona'],
-            'ficha'      => (object) $res['ficha'],
-            'estado'     => $res['estado'],
-            'mostrarPDF' => true,
+            'sucursal'        => Sucursal::porDefecto(),
+            'tiposDocumentos' => TipoDocumento::where('activo', true)->orderBy('id', 'asc')->get(['id', 'nombre', 'sigla']),
+            'persona'         => (object) $res['persona'],
+            'ficha'           => (object) $res['ficha'],
+            'estado'          => $res['estado'],
+            'mostrarPDF'      => true,
         ]);
     }
 
-    /**
-     * Endpoint JSON para AJAX (Asíncrono)
-     */
     public function buscarJson(BuscarConsultaRequest $request)
     {
-        $v = $request->validated();
-        
-        // CAMBIO: Ahora usamos buscarPorDocumento
+        $v   = $request->validated();
         $res = $this->consultaService->buscarPorDocumento($v['ci'], $v['ci_ext'] ?? null);
 
-        // Retornamos el JSON con el nuevo shape (incluye tipo_documento)
         return response()->json($res, 200);
     }
 }

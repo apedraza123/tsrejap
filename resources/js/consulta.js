@@ -1,163 +1,247 @@
-document.addEventListener('DOMContentLoaded', function () {
-  const form             = document.getElementById('consultaForm');
-  const ciInput          = document.getElementById('ci');
-  const ciExtInput       = document.getElementById('ci_ext');
-  const ciError          = document.getElementById('ci-error');
-  const ayudaExt         = document.getElementById('ayuda-ext');
-  const resultSection    = document.getElementById('result-section');
-  const formSection      = document.getElementById('form-section');
-  const nuevaBusquedaBtn = document.getElementById('nuevaBusquedaBtn');
-  const btnDescargarPdf  = document.getElementById('btnDescargarPdf');
-  const tipoDocSelector  = document.getElementById('tipo_documento_selector'); 
+import Swal from "sweetalert2";
 
-  const tokenMeta = document.querySelector('meta[name="csrf-token"]');
-  const token     = tokenMeta ? tokenMeta.getAttribute('content') : '';
+function safeStr(val) {
+    return (val ?? "").toString();
+}
 
-  function s(x) { return (x ?? '').toString(); }
-  function soloFecha(iso) { return (iso ?? '').toString().slice(0, 10); }
+function soloFecha(iso) {
+    return safeStr(iso).slice(0, 10);
+}
 
-  function fechaConDia(iso) {
+function fechaConDia(iso) {
     const ymd = soloFecha(iso);
-    if (!ymd) return '';
-    const d = new Date(ymd + 'T12:00:00');
-    const abbr = ['DO', 'LU', 'MA', 'MI', 'JU', 'VI', 'SA'][d.getDay()];
-    const larga = d.toLocaleDateString('es-BO', { day: '2-digit', month: 'long', year: 'numeric' });
-    return `${abbr}, ${larga}`; 
-  }
-
-  // ==========================================
-  // LÓGICA DE CONTROL DE TECLADO Y SELECTOR
-  // ==========================================
-  if (tipoDocSelector && ciInput) {
-    
-    // Cuando cambia el selector (CI -> Pasaporte, etc)
-    tipoDocSelector.addEventListener('change', () => {
-      const esCI = tipoDocSelector.value === 'CI';
-      
-      // Limpiamos el input para evitar que se queden letras si pasa de Pasaporte a CI
-      ciInput.value = ''; 
-      
-      if (ciExtInput) {
-          ciExtInput.style.display = 'none';
-          ciExtInput.value = ''; 
-      }
-      
-      if (ayudaExt) ayudaExt.style.display = esCI ? 'block' : 'none';
-      ciInput.placeholder = esCI ? "Número de CI" : "Ingrese Pasaporte / CE";
+    if (!ymd) return "—";
+    const d = new Date(`${ymd}T12:00:00`);
+    if (Number.isNaN(d.getTime())) return ymd;
+    return d.toLocaleDateString("es-BO", {
+        weekday: "long",
+        day: "2-digit",
+        month: "long",
+        year: "numeric",
     });
+}
 
-    // Mientras el usuario teclea
-    ciInput.addEventListener('input', function() {
-      const esCI = tipoDocSelector.value === 'CI';
-      
-      if (esCI) {
-          // MODO CI: Borra cualquier cosa que no sea número, límite 8
-          this.value = this.value.replace(/\D/g, '').slice(0, 8);
-      } else {
-          // MODO PASAPORTE/CE: Permite letras y números, límite 20
-          this.value = this.value.replace(/[^A-Za-z0-9]/g, '').toUpperCase().slice(0, 20);
-      }
+document.addEventListener("DOMContentLoaded", () => {
+    const form = document.getElementById("consultaForm");
+    if (!form) return;
 
-      // Mostrar extensión solo si es CI y ya escribió algo
-      const hasValue = this.value.trim() !== '';
-      if (ciExtInput) {
-          ciExtInput.style.display = (esCI && hasValue) ? 'inline-block' : 'none';
-      }
-    });
-  }
+    const tipoDocSelector = document.getElementById("tipo_documento_selector");
+    const ciInput = document.getElementById("ci");
+    const ciExtInput = document.getElementById("ci_ext");
+    const numeroCol = document.getElementById("consulta-numero-col");
+    const complementoCol = document.getElementById("consulta-complemento-col");
+    const ayudaExt = document.getElementById("ayuda-ext");
+    const ciError = document.getElementById("ci-error");
+    const btnBuscar = document.getElementById("btn-buscar-consulta");
 
-  // ==========================================
-  // ENVÍO DE FORMULARIO AJAX
-  // ==========================================
-  form.addEventListener('submit', async function (e) {
-    e.preventDefault();
+    const formSection = document.getElementById("form-section");
+    const resultSection = document.getElementById("result-section");
+    const nuevaBusquedaBtn = document.getElementById("nuevaBusquedaBtn");
+    const btnDescargarPdf = document.getElementById("btnDescargarPdf");
 
-    const ci     = ciInput.value.trim().toUpperCase();
-    const ci_ext = (ciExtInput?.value || '').trim().toUpperCase();
-    const tipo   = tipoDocSelector ? tipoDocSelector.value : 'CI';
+    const tokenMeta = document.querySelector('meta[name="csrf-token"]');
+    const token = tokenMeta ? tokenMeta.getAttribute("content") : "";
 
-    // Validación Final antes de enviar
-    if (tipo === 'CI' && !/^\d{5,8}$/.test(ci)) {
-        if (ciError) { ciError.textContent = "El CI debe tener entre 5 y 8 números."; ciError.style.display = 'block'; }
-        return;
-    } else if (tipo !== 'CI' && !/^[A-Z0-9]{5,20}$/.test(ci)) {
-        if (ciError) { ciError.textContent = "El documento debe tener entre 5 y 20 caracteres alfanuméricos."; ciError.style.display = 'block'; }
-        return;
-    }
-    
-    if (ciError) ciError.style.display = 'none';
-
-    const url = form.getAttribute('action'); 
-
-    try {
-      const formData = new FormData();
-      formData.append('ci', ci);
-      formData.append('tipo_documento', tipo); 
-      if (ci_ext) formData.append('ci_ext', ci_ext);
-
-      const resp = await fetch(url, {
-        method: 'POST',
-        headers: {
-          'X-CSRF-TOKEN': token,
-          'Accept': 'application/json'
-        },
-        body: formData
-      });
-
-      if (!resp.ok) throw new Error('Error de conexión con el servidor.');
-
-      const data = await resp.json();
-
-      if (!data.success) {
-        Swal.fire({ icon: 'warning', title: 'Atención', text: data.message || 'No se encontró ninguna reserva.' });
-        return;
-      }
-
-      // PINTAR DATOS
-      const p = data.persona || {};
-      const f = data.ficha   || {};
-      const estado = s(data.estado).trim();
-
-      const nombreCompleto = [p.nombre, p.apellido_paterno, p.apellido_materno].filter(Boolean).join(' ');
-      document.getElementById('res-nombre').textContent = nombreCompleto;
-      
-      const labelDoc = document.getElementById('res-label-doc');
-      if (labelDoc) labelDoc.textContent = `${p.tipo_documento || 'Documento'}:`;
-      
-      document.getElementById('res-ci').textContent = [p.ci, p.ci_ext].filter(Boolean).join(' - ');
-      document.getElementById('res-servicio').textContent = s(f.servicio);
-      document.getElementById('res-fecha').textContent = fechaConDia(f.fecha_reserva);
-      document.getElementById('res-ficha').textContent = s(f.numero_ficha); 
-      
-      const resEstadoObj = document.getElementById('res-estado');
-      resEstadoObj.textContent = estado || 'Pendiente';
-      resEstadoObj.style.color = (estado.toLowerCase() === 'pendiente') ? '#d63384' : '#16a34a';
-
-      if (btnDescargarPdf) {
-        if (estado.toLowerCase() === 'pendiente' && f.pdf_url) {
-          btnDescargarPdf.href = f.pdf_url;
-          btnDescargarPdf.style.display = 'inline-block';
+    function mostrarErrorCampo(mensaje = "") {
+        if (!ciError) return;
+        if (mensaje) {
+            ciError.textContent = mensaje;
+            ciError.classList.remove("hidden");
         } else {
-          btnDescargarPdf.removeAttribute('href');
-          btnDescargarPdf.style.display = 'none';
+            ciError.textContent = "";
+            ciError.classList.add("hidden");
         }
-      }
-
-      formSection.style.display   = 'none';
-      resultSection.style.display = 'block';
-      
-    } catch (err) {
-      Swal.fire({ icon: 'error', title: 'Error', text: err.message });
     }
-  });
 
-  nuevaBusquedaBtn?.addEventListener('click', function () {
-    form.reset();
-    formSection.style.display   = 'block';
-    resultSection.style.display = 'none';
-    if (ciExtInput) ciExtInput.style.display = 'none';
-    if (ayudaExt) ayudaExt.style.display = 'block';
-    if (ciError) ciError.style.display = 'none';
-    if (ciInput) ciInput.placeholder = "Número de CI";
-  });
+    function sincronizarComplemento(limpiarDocumento = false) {
+        const esCI = !tipoDocSelector || tipoDocSelector.value === "CI";
+
+        if (limpiarDocumento && ciInput) {
+            ciInput.value = "";
+        }
+
+        if (esCI) {
+            complementoCol?.classList.remove("hidden");
+            numeroCol?.classList.remove("sm:col-span-8");
+            numeroCol?.classList.add("sm:col-span-5");
+            ayudaExt?.classList.remove("hidden");
+            if (ciInput) ciInput.placeholder = "Ej. 12345678";
+        } else {
+            complementoCol?.classList.add("hidden");
+            numeroCol?.classList.remove("sm:col-span-5");
+            numeroCol?.classList.add("sm:col-span-8");
+            ayudaExt?.classList.add("hidden");
+            if (ciExtInput) ciExtInput.value = "";
+            if (ciInput) ciInput.placeholder = "Ingrese Pasaporte / C. EXT.";
+        }
+
+        mostrarErrorCampo("");
+    }
+
+    tipoDocSelector?.addEventListener("change", () => sincronizarComplemento(true));
+
+    ciInput?.addEventListener("input", () => {
+        const esCI = !tipoDocSelector || tipoDocSelector.value === "CI";
+        if (esCI) {
+            ciInput.value = ciInput.value.replace(/\D/g, "").slice(0, 8);
+        } else {
+            ciInput.value = ciInput.value.replace(/[^A-Za-z0-9]/g, "").toUpperCase().slice(0, 20);
+            if (ciExtInput) ciExtInput.value = "";
+        }
+        mostrarErrorCampo("");
+    });
+
+    ciExtInput?.addEventListener("input", () => {
+        ciExtInput.value = ciExtInput.value.replace(/[^A-Za-z0-9]/g, "").toUpperCase().slice(0, 5);
+    });
+
+    sincronizarComplemento(false);
+
+    form.addEventListener("submit", async (e) => {
+        e.preventDefault();
+
+        const tipo = tipoDocSelector ? tipoDocSelector.value : "CI";
+        const esCI = tipo === "CI";
+
+        if (!esCI && ciExtInput) {
+            ciExtInput.value = "";
+        }
+
+        const ci = (ciInput?.value || "").trim().toUpperCase();
+        const ciExt = esCI ? (ciExtInput?.value || "").trim().toUpperCase() : "";
+
+        if (esCI && !/^\d{5,8}$/.test(ci)) {
+            mostrarErrorCampo("El número de CI debe contener entre 5 y 8 dígitos numéricos.");
+            ciInput?.focus();
+            return;
+        }
+
+        if (!esCI && !/^[A-Z0-9]{5,20}$/.test(ci)) {
+            mostrarErrorCampo("El documento debe contener entre 5 y 20 caracteres alfanuméricos.");
+            ciInput?.focus();
+            return;
+        }
+
+        mostrarErrorCampo("");
+
+        if (btnBuscar) {
+            btnBuscar.disabled = true;
+            btnBuscar.textContent = "Consultando...";
+        }
+
+        try {
+            const formData = new FormData();
+            formData.append("ci", ci);
+            formData.append("tipo_documento", tipo);
+            if (esCI && ciExt) {
+                formData.append("ci_ext", ciExt);
+            }
+
+            const resp = await fetch(form.getAttribute("action"), {
+                method: "POST",
+                headers: {
+                    "X-CSRF-TOKEN": token,
+                    Accept: "application/json",
+                },
+                body: formData,
+            });
+
+            if (resp.status === 429) {
+                throw new Error("Demasiadas consultas seguidas. Espere un minuto e intente nuevamente.");
+            }
+            if (!resp.ok) {
+                throw new Error("No fue posible conectar con el servidor de consultas.");
+            }
+
+            const data = await resp.json();
+
+            if (!data.success) {
+                Swal.fire({
+                    icon: "info",
+                    title: "Sin resultados",
+                    text: data.message || "No se encontró ninguna reserva para el documento ingresado.",
+                    confirmButtonColor: "#458353",
+                });
+                return;
+            }
+
+            const p = data.persona || {};
+            const f = data.ficha || {};
+            const estado = safeStr(data.estado || "Pendiente").trim();
+            const estadoLower = estado.toLowerCase();
+
+            const nombreCompleto = [p.nombre, p.apellido_paterno, p.apellido_materno]
+                .filter(Boolean)
+                .join(" ");
+
+            const setText = (id, val) => {
+                const el = document.getElementById(id);
+                if (el) el.textContent = val;
+            };
+
+            setText("res-nombre", nombreCompleto || "—");
+            setText("res-label-doc", `Documento (${p.tipo_documento || "CI"})`);
+            setText("res-ci", [p.ci, p.ci_ext].filter(Boolean).join(" - ") || "—");
+            setText("res-servicio", safeStr(f.servicio) || "—");
+            setText(
+                "res-sucursal",
+                f.sucursal ? `${f.sucursal} (${f.departamento || "Cochabamba"})` : "Oficina Central"
+            );
+            setText("res-fecha", fechaConDia(f.fecha_reserva));
+            setText("res-hora", f.hora_atencion ? `Hora estimada: ${f.hora_atencion}` : "");
+            setText("res-ficha", safeStr(f.numero_ficha) || "—");
+
+            const resEstado = document.getElementById("res-estado");
+            if (resEstado) {
+                resEstado.textContent = estado;
+                resEstado.classList.remove(
+                    "estado-pill-pendiente",
+                    "estado-pill-atendido",
+                    "estado-pill-cancelado"
+                );
+                if (estadoLower === "atendido") {
+                    resEstado.classList.add("estado-pill-atendido");
+                } else if (estadoLower === "cancelado" || estadoLower === "anulado") {
+                    resEstado.classList.add("estado-pill-cancelado");
+                } else {
+                    resEstado.classList.add("estado-pill-pendiente");
+                }
+            }
+
+            if (btnDescargarPdf) {
+                if (estadoLower === "pendiente" && f.pdf_url) {
+                    btnDescargarPdf.href = f.pdf_url;
+                    btnDescargarPdf.classList.remove("hidden");
+                    btnDescargarPdf.classList.add("inline-flex");
+                } else {
+                    btnDescargarPdf.removeAttribute("href");
+                    btnDescargarPdf.classList.add("hidden");
+                    btnDescargarPdf.classList.remove("inline-flex");
+                }
+            }
+
+            formSection?.classList.add("hidden");
+            resultSection?.classList.remove("hidden");
+        } catch (err) {
+            Swal.fire({
+                icon: "error",
+                title: "Error de consulta",
+                text: err?.message || "Ocurrió un inconveniente al consultar la reserva.",
+                confirmButtonColor: "#458353",
+            });
+        } finally {
+            if (btnBuscar) {
+                btnBuscar.disabled = false;
+                btnBuscar.textContent = "Consultar Reserva";
+            }
+        }
+    });
+
+    nuevaBusquedaBtn?.addEventListener("click", () => {
+        form.reset();
+        sincronizarComplemento(true);
+        resultSection?.classList.add("hidden");
+        formSection?.classList.remove("hidden");
+        ciInput?.focus();
+    });
 });

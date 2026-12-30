@@ -1,43 +1,262 @@
-/* public/css/pdf.css */
+/* ==========================================================================
+   Hoja de estilos del Comprobante PDF (DomPDF CSS 2.1 Compatible)
+   Fondo blanco apto para impresión + Identidad Institucional Salvia/Tricolor
+   ========================================================================== */
 
-/* DomPDF funciona mejor con CSS simple */
-* { box-sizing: border-box; }
-
-body{
-  font-family: Arial, Helvetica, sans-serif;
-  margin: 0;
-  padding: 40px 0;
-  text-align: center;
+@page {
+    margin: 26px 32px;
 }
 
-.container{
-  width: 550px;             /* ancho fijo como tu maqueta */
-  margin: 0 auto;           /* centra el recuadro */
-  border: 2px solid #000;   /* borde del recuadro */
-  padding: 24px 26px;
+* {
+    box-sizing: border-box;
 }
 
-.logo{
-  margin-bottom: 12px;
+body {
+    font-family: Helvetica, Arial, sans-serif;
+    font-size: 10.5pt;
+    color: #1E293B;
+    background-color: #FFFFFF;
+    margin: 0;
+    padding: 0;
 }
 
-h2{
-  margin: 8px 0 18px;
-  font-size: 26px;
+.pdf-card {
+    width: 100%;
+    border: 1.5px solid #CBD5E1;
+    background-color: #FFFFFF;
 }
 
-p{
-  margin: 8px 0;
-  font-size: 16px;
-  line-height: 1.35;
-  text-align: center;
+/* Encabezado oscuro institucional donde el logo JPG se integra limpio */
+.pdf-header-table {
+    width: 100%;
+    border-collapse: collapse;
+    background-color: #0F1412;
+    color: #FFFFFF;
 }
 
-.lbl{ font-weight: bold; }
+.pdf-header-logo-cell {
+    width: 52%;
+    padding: 14px 18px;
+    vertical-align: middle;
+}
 
-.small{
-  margin-top: 14px;
-  font-size: 12px;
-  line-height: 1.3;
-  word-break: break-word;
+.pdf-logo {
+    width: 210px;
+    height: auto;
+    display: block;
+}
+
+.pdf-header-meta-cell {
+    width: 48%;
+    padding: 14px 18px;
+    vertical-align: middle;
+    text-align: right;
+}
+
+.pdf-doc-kicker {
+    font-size: 8.5pt;
+    text-transform: uppercase;
+    letter-spacing: 0.8px;
+    color: #D4C19A;
+    font-weight: bold;
+    margin: 0 0 4px 0;
+}
+
+.pdf-doc-title {
+    font-size: 13pt;
+    font-weight: bold;
+    color: #FFFFFF;
+    margin: 0 0 5px 0;
+}
+
+.pdf-distrito-badge {
+    display: inline-block;
+    font-size: 9pt;
+    font-weight: bold;
+    color: #E1EFE4;
+    background-color: #1C2823;
+    border: 1px solid #458353;
+    padding: 3px 9px;
+}
+
+/* Franja delgada tricolor (compatible al 100% con DomPDF mediante celdas) */
+.pdf-tricolor {
+    width: 100%;
+    border-collapse: collapse;
+}
+
+.pdf-tricolor td {
+    height: 4px;
+    padding: 0;
+    line-height: 0;
+    font-size: 0;
+}
+
+.tri-rojo {
+    width: 33.33%;
+    background-color: #D52B1E;
+}
+
+.tri-amarillo {
+    width: 33.34%;
+    background-color: #F9E300;
+}
+
+.tri-verde {
+    width: 33.33%;
+    background-color: #007934;
+}
+
+/* Cuerpo del comprobante en fondo blanco limpio */
+.pdf-body {
+    padding: 18px 22px 20px 22px;
+    background-color: #FFFFFF;
+}
+
+/* Bloque principal del Número de Ficha + Fecha/Hora */
+.pdf-ticket-highlight {
+    width: 100%;
+    border-collapse: collapse;
+    border: 1.5px solid #458353;
+    background-color: #F7FAF8;
+    margin-bottom: 16px;
+}
+
+.pdf-ticket-num-cell {
+    width: 42%;
+    padding: 12px 16px;
+    border-right: 1px solid #C4DFCA;
+    vertical-align: middle;
+}
+
+.pdf-ticket-date-cell {
+    width: 58%;
+    padding: 12px 16px;
+    vertical-align: middle;
+}
+
+.pdf-caption {
+    font-size: 8pt;
+    text-transform: uppercase;
+    letter-spacing: 0.6px;
+    color: #475569;
+    font-weight: bold;
+    margin: 0 0 3px 0;
+}
+
+.pdf-ficha-number {
+    font-size: 24pt;
+    font-weight: bold;
+    color: #26452E;
+    margin: 0;
+    letter-spacing: 0.5px;
+}
+
+.pdf-cita-fecha {
+    font-size: 11pt;
+    font-weight: bold;
+    color: #0F172A;
+    margin: 0 0 4px 0;
+}
+
+.pdf-cita-hora {
+    font-size: 10.5pt;
+    font-weight: bold;
+    color: #376943;
+    margin: 0;
+}
+
+/* Tabla de datos clave */
+.pdf-details-table {
+    width: 100%;
+    border-collapse: collapse;
+    margin-bottom: 14px;
+}
+
+.pdf-details-table th,
+.pdf-details-table td {
+    padding: 8px 10px;
+    border-bottom: 1px solid #E2E8F0;
+    text-align: left;
+    vertical-align: top;
+    font-size: 10pt;
+}
+
+.pdf-details-table th {
+    width: 34%;
+    color: #475569;
+    font-weight: bold;
+    background-color: #FAF8F3;
+}
+
+.pdf-details-table td {
+    width: 66%;
+    color: #0F172A;
+    background-color: #FFFFFF;
+}
+
+.pdf-mono {
+    font-family: Courier, monospace;
+    font-weight: bold;
+    font-size: 10.5pt;
+}
+
+/* Bloque de verificación oficial */
+.pdf-verify-box {
+    border: 1px solid #CBD5E1;
+    background-color: #F8FAFC;
+    padding: 10px 12px;
+    margin-top: 12px;
+}
+
+.pdf-verify-title {
+    font-size: 9.5pt;
+    margin: 0 0 3px 0;
+    color: #0F172A;
+}
+
+.pdf-verify-url {
+    font-size: 8.5pt;
+    color: #334155;
+    margin: 0;
+    word-break: break-all;
+}
+
+/* Advertencia de categoría preferencial */
+.pdf-warning-box {
+    margin-top: 14px;
+    border: 1.5px solid #B45309;
+    background-color: #FFFBEB;
+    padding: 10px 12px;
+}
+
+.pdf-warning-title {
+    font-size: 9.5pt;
+    font-weight: bold;
+    text-transform: uppercase;
+    color: #92400E;
+    margin: 0 0 4px 0;
+}
+
+.pdf-warning-text {
+    font-size: 8.8pt;
+    line-height: 1.35;
+    color: #78350F;
+    margin: 0 0 4px 0;
+}
+
+.pdf-warning-list {
+    font-size: 8.5pt;
+    color: #78350F;
+    margin: 4px 0 0 0;
+    padding-left: 16px;
+}
+
+.pdf-footer {
+    border-top: 1px solid #E2E8F0;
+    padding: 8px 22px;
+    font-size: 8pt;
+    color: #64748B;
+    text-align: center;
+    background-color: #FFFFFF;
 }

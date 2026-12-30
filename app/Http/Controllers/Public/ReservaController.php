@@ -25,6 +25,8 @@ use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Facades\URL;
+use Illuminate\View\View;
 
 class ReservaController extends Controller
 {
@@ -32,52 +34,64 @@ class ReservaController extends Controller
         private PreReservaService $preReservaService
     ) {}
 
-    public function index(Request $request)
+    public function index(Request $request): View
     {
         $datosSweet = $request->session()->pull('datosSweet');
 
         $request->session()->forget([
             'numeroFicha', 'servicio', 'fecha', 'nombre', 'ci', 'ci_numero',
-            'success', 'error',
+            'success',
         ]);
 
-        $sucursal = Sucursal::porDefecto();
+        $sucursales = Sucursal::activas()
+            ->orderBy('id', 'asc')
+            ->get([
+                'id',
+                'codigo',
+                'nombre',
+                'departamento',
+                'direccion',
+                'timezone',
+                'hora_apertura_reserva',
+                'hora_cierre_reserva',
+                'dias_habiles_visibles',
+            ]);
 
-        [$diasBloqueados, $diasDesbloqueadosArray] = $this->obtenerOverridesSucursal($sucursal->id);
+        $sucursal = $sucursales->firstWhere('codigo', Sucursal::CODIGO_DEFAULT)
+            ?? $sucursales->first()
+            ?? Sucursal::porDefecto();
 
         $servicios = Servicio::activos()
-            ->orderBy('nombre')
+            ->orderBy('nombre', 'asc')
             ->get([
                 'id',
                 'nombre',
                 'codigo',
+                'descripcion',
                 'requiere_codigo_externo',
                 'vigencia_codigo_horas',
+                'hora_limite_codigo',
                 'codigo_min_len',
                 'codigo_max_len',
+                'minutos_por_ficha',
+                'dias_entrega',
             ]);
-
-        $diasBloqueadosSemana = $this->obtenerDiasInhabilesSemana($sucursal->id);
 
         $tiposPersonas = TipoPersona::where('activo', true)
             ->orderBy('prioridad', 'asc')
             ->get(['id', 'nombre', 'sigla', 'prioridad']);
 
         $tiposDocumentos = TipoDocumento::where('activo', true)
+            ->orderBy('id', 'asc')
             ->get(['id', 'nombre', 'sigla']);
 
-        $servicioId   = $servicios->first()->id ?? null;
-        $fechasLlenas = $servicioId ? $this->calcularFechasLlenas((int) $servicioId, $sucursal->id) : [];
-
         return view('reserva.index', [
-            'servicios'            => $servicios,
-            'tiposPersonas'        => $tiposPersonas,
-            'tiposDocumentos'      => $tiposDocumentos,
-            'datosSweet'           => $datosSweet,
-            'diasBloqueados'       => (object) $diasBloqueados,
-            'diasDesbloqueados'    => $diasDesbloqueadosArray,
-            'diasBloqueadosSemana' => $diasBloqueadosSemana,
-            'fechasLlenas'         => $fechasLlenas,
+            'sucursal'        => $sucursal,
+            'sucursales'      => $sucursales,
+            'servicios'       => $servicios,
+            'tiposPersonas'   => $tiposPersonas,
+            'tiposDocumentos' => $tiposDocumentos,
+            'datosSweet'      => $datosSweet,
         ]);
     }
 
@@ -122,10 +136,58 @@ class ReservaController extends Controller
         }
     }
 
-    public function estadoFechas($servicioId = null)
+    /**
+     * Pantalla pública de confirmación y descarga de ficha protegida con URL firmada temporal.
+     */
+    public function descarga(Request $request, Ficha $ficha): View
     {
-        $sucursal = Sucursal::porDefecto();
-        $procId   = $servicioId !== null ? (int) $servicioId : null;
+        if (! $request->hasValidSignature()) {
+            abort(403, 'El enlace de confirmación ha expirado o no es válido.');
+        }
+
+        $ficha->load([
+            'persona.tipoDocumento',
+            'servicio',
+            'tipoPersona',
+            'sucursal',
+            'estado',
+        ]);
+
+        $sucursal = $ficha->sucursal ?? Sucursal::porDefecto();
+
+        $pdfUrl = URL::temporarySignedRoute(
+            'reserva.pdf',
+            now()->addMinutes(30),
+            [
+                'ficha'  => $ficha->id,
+                'ci'     => $ficha->persona?->ci ?? '',
+                'numero' => $ficha->codigo_completo,
+                'fecha'  => $ficha->fecha_reserva?->format('Y-m-d'),
+            ]
+        );
+
+        return view('reserva.descarga', [
+            'ficha'    => $ficha,
+            'sucursal' => $sucursal,
+            'pdfUrl'   => $pdfUrl,
+        ]);
+    }
+
+    /**
+     * Devuelve disponibilidad, bloqueos, feriados, reglas del procedimiento y cupos reales por fecha.
+     */
+    public function estadoFechas(Request $request, $servicioId = null)
+    {
+        $sucursal = $request->filled('sucursal_id')
+            ? (Sucursal::activas()->find((int) $request->query('sucursal_id')) ?? Sucursal::porDefecto())
+            : Sucursal::porDefecto();
+
+        $procId        = $servicioId !== null ? (int) $servicioId : null;
+        $procedimiento = $procId ? Servicio::activos()->find($procId) : null;
+
+        $tz            = $sucursal->timezone ?: config('app.timezone', 'America/La_Paz');
+        $ahoraSucursal = Carbon::now($tz);
+        $hoyStr        = $ahoraSucursal->toDateString();
 
         [$fechasBloqueadas, $fechasDesbloqueadas] = $this->obtenerOverridesSucursal($sucursal->id, $procId);
 
@@ -156,14 +218,53 @@ class ReservaController extends Controller
             ->values()
             ->all();
 
-        $fechasLlenas = $this->calcularFechasLlenas($procId, $sucursal->id);
+        $diasBloqueadosSemana = $this->obtenerDiasInhabilesSemana($sucursal->id, $procId);
+
+        [$fechasLlenas, $cuposPorFecha] = $this->calcularDisponibilidadRango(
+            sucursal: $sucursal,
+            servicioId: $procId,
+            hoyStr: $hoyStr,
+            ahoraSucursal: $ahoraSucursal,
+            fechasBloqueadas: $fechasBloqueadas,
+            fechasDesbloqueadas: $fechasDesbloqueadas,
+            feriados: $feriados,
+            diasBloqueadosSemana: $diasBloqueadosSemana
+        );
+
+        $horaActual = $ahoraSucursal->format('H:i:s');
+        $ventanaAbierta = $horaActual >= $sucursal->hora_apertura_reserva
+            && $horaActual < $sucursal->hora_cierre_reserva;
 
         return response()->json([
+            'hoy'                  => $hoyStr,
             'fechasLlenas'         => $fechasLlenas,
             'fechasBloqueadas'     => (object) $fechasBloqueadas,
             'fechasDesbloqueadas'  => array_values($fechasDesbloqueadas),
             'feriados'             => $feriados,
-            'diasBloqueadosSemana' => $this->obtenerDiasInhabilesSemana($sucursal->id, $procId),
+            'diasBloqueadosSemana' => $diasBloqueadosSemana,
+            'cuposPorFecha'        => (object) $cuposPorFecha,
+            'sucursal'             => [
+                'id'                    => $sucursal->id,
+                'nombre'                => $sucursal->nombre,
+                'departamento'          => $sucursal->departamento,
+                'direccion'             => $sucursal->direccion,
+                'hora_apertura_reserva' => substr((string) $sucursal->hora_apertura_reserva, 0, 5),
+                'hora_cierre_reserva'   => substr((string) $sucursal->hora_cierre_reserva, 0, 5),
+                'dias_habiles_visibles' => (int) $sucursal->dias_habiles_visibles,
+                'ventana_abierta'       => $ventanaAbierta,
+            ],
+            'procedimiento'        => $procedimiento ? [
+                'id'                      => $procedimiento->id,
+                'nombre'                  => $procedimiento->nombre,
+                'codigo'                  => $procedimiento->codigo,
+                'requiere_codigo_externo' => (bool) $procedimiento->requiere_codigo_externo,
+                'vigencia_codigo_horas'   => $procedimiento->vigencia_codigo_horas,
+                'hora_limite_codigo'      => $procedimiento->hora_limite_codigo,
+                'codigo_min_len'          => $procedimiento->codigo_min_len,
+                'codigo_max_len'          => $procedimiento->codigo_max_len,
+                'minutos_por_ficha'       => $procedimiento->minutos_por_ficha,
+                'dias_entrega'            => $procedimiento->dias_entrega,
+            ] : null,
         ]);
     }
 
@@ -213,6 +314,7 @@ class ReservaController extends Controller
             'persona.tipoDocumento',
             'servicio',
             'tipoPersona',
+            'sucursal',
         ]);
 
         if (! empty($validated['ficha'])) {
@@ -233,24 +335,26 @@ class ReservaController extends Controller
             abort(403, 'La información proporcionada no corresponde a la ficha solicitada.');
         }
 
-        $dt          = Carbon::parse($ficha->fecha_reserva)->locale('es');
-        $fechaBonita = ucfirst($dt->isoFormat('dddd')) . ', ' . $dt->isoFormat('DD [de] MMMM [de] YYYY');
-
+        $sucursal         = $ficha->sucursal ?? Sucursal::porDefecto();
+        $dt               = Carbon::parse($ficha->fecha_reserva)->locale('es');
+        $fechaBonita      = ucfirst($dt->isoFormat('dddd')) . ', ' . $dt->isoFormat('DD [de] MMMM [de] YYYY');
         $sigla            = $ficha->tipoPersona->sigla ?? $ficha->tipo_persona ?? 'G';
         $codigoFichaFinal = $ficha->codigo_completo ?? ($sigla . '-' . $ficha->numero_ficha);
 
         $data = [
+            'ficha'            => $ficha,
+            'sucursal'         => $sucursal,
             'numeroFicha'      => $codigoFichaFinal,
             'servicio'         => $ficha->servicio->nombre ?? 'Trámite',
             'fecha'            => $fechaBonita,
-            'hora_atencion'    => $ficha->hora_atencion,
+            'hora_atencion'    => $ficha->hora_atencion ? substr((string) $ficha->hora_atencion, 0, 5) : null,
             'nombre_completo'  => trim("{$persona->nombre} {$persona->apellido_paterno} {$persona->apellido_materno}"),
             'tipo_documento'   => $persona->tipoDocumento ? $persona->tipoDocumento->nombre : 'CI',
             'ci'               => $persona->ci . ($persona->ci_ext ? " - {$persona->ci_ext}" : ''),
             'verify_code'      => $ficha->verify_code,
             'verificar_url'    => route('verificar.show', ['code' => $ficha->verify_code]),
             'codigo_apostilla' => $ficha->codigo_apostilla,
-            'tipo_persona'     => $ficha->tipo_persona,
+            'tipo_persona'     => $sigla,
         ];
 
         $pdf = Pdf::loadView('pdf.ficha', $data);
@@ -297,7 +401,6 @@ class ReservaController extends Controller
             }
         }
 
-        // Incluir también cierres puntuales desde capacidades.fecha_especifica (activo = 0)
         $cierresCapacidad = Capacidad::query()
             ->where('sucursal_id', $sucursalId)
             ->whereNotNull('fecha_especifica')
@@ -378,18 +481,24 @@ class ReservaController extends Controller
     }
 
     /**
-     * Calcula fechas futuras con cupo agotado excluyendo fichas canceladas y sumando pre-reservas vigentes.
+     * Calcula en bloque las fechas llenas y el detalle real de cupos disponibles por fecha (próximos 60 días).
      *
-     * @return array<int, string>
+     * @return array{0: array<int, string>, 1: array<string, array<string, mixed>>}
      */
-    private function calcularFechasLlenas(?int $servicioId = null, ?int $sucursalId = null): array
-    {
-        $sucursalId = $sucursalId ?? Sucursal::porDefecto()->id;
-        $hoyStr     = now()->toDateString();
+    private function calcularDisponibilidadRango(
+        Sucursal $sucursal,
+        ?int $servicioId,
+        string $hoyStr,
+        Carbon $ahoraSucursal,
+        array $fechasBloqueadas,
+        array $fechasDesbloqueadas,
+        array $feriados,
+        array $diasBloqueadosSemana
+    ): array {
+        $sucursalId = $sucursal->id;
 
         $capacidades = Capacidad::query()
             ->where('sucursal_id', $sucursalId)
-            ->where('activo', true)
             ->where(function ($q) use ($servicioId) {
                 if ($servicioId === null) {
                     $q->whereNull('procedimiento_id');
@@ -400,8 +509,8 @@ class ReservaController extends Controller
             })
             ->get();
 
-        $capPorDiaSemana = [];
-        $capPorFecha     = [];
+        $semanalesPorDow = [];
+        $puntualesPorDia = [];
         $usaCupoPorProc  = false;
 
         foreach ($capacidades as $c) {
@@ -411,13 +520,13 @@ class ReservaController extends Controller
 
             if ($c->fecha_especifica !== null) {
                 $f = Carbon::parse($c->fecha_especifica)->toDateString();
-                if (! isset($capPorFecha[$f]) || $c->procedimiento_id !== null) {
-                    $capPorFecha[$f] = (int) $c->cupo_maximo;
+                if (! isset($puntualesPorDia[$f]) || $c->procedimiento_id !== null) {
+                    $puntualesPorDia[$f] = $c;
                 }
             } elseif ($c->dia_semana !== null) {
                 $dow = (int) $c->dia_semana;
-                if (! isset($capPorDiaSemana[$dow]) || $c->procedimiento_id !== null) {
-                    $capPorDiaSemana[$dow] = (int) $c->cupo_maximo;
+                if (! isset($semanalesPorDow[$dow]) || $c->procedimiento_id !== null) {
+                    $semanalesPorDow[$dow] = $c;
                 }
             }
         }
@@ -427,7 +536,7 @@ class ReservaController extends Controller
             ->pluck('id')
             ->all();
 
-        $fichasPorFecha = DB::table('fichas')
+        $fichasRaw = DB::table('fichas')
             ->select('fecha_reserva', DB::raw('COUNT(*) as total'))
             ->where('sucursal_id', $sucursalId)
             ->where('fecha_reserva', '>=', $hoyStr)
@@ -442,13 +551,19 @@ class ReservaController extends Controller
             ->pluck('total', 'fecha_reserva')
             ->all();
 
+        $fichasPorFecha = [];
+        foreach ($fichasRaw as $k => $tot) {
+            $fichasPorFecha[Carbon::parse((string) $k)->toDateString()] = (int) $tot;
+        }
+
         $idsPreActivos = EstadoPreReserva::query()
             ->whereIn('codigo', [EstadoPreReserva::PENDIENTE_OTP, EstadoPreReserva::OTP_VALIDADO])
             ->pluck('id')
             ->all();
 
-        $prePorFecha = ! empty($idsPreActivos)
-            ? PreReserva::query()
+        $prePorFecha = [];
+        if (! empty($idsPreActivos)) {
+            $preRaw = PreReserva::query()
                 ->select('fecha', DB::raw('COUNT(*) as total'))
                 ->where('sucursal_id', $sucursalId)
                 ->where('fecha', '>=', $hoyStr)
@@ -457,28 +572,82 @@ class ReservaController extends Controller
                 ->when($usaCupoPorProc && $servicioId, fn ($q) => $q->where('servicio_id', $servicioId))
                 ->groupBy('fecha')
                 ->pluck('total', 'fecha')
-                ->all()
-            : [];
+                ->all();
 
-        $fechasCandidatas = array_unique(array_merge(
-            array_keys($fichasPorFecha),
-            array_keys($prePorFecha)
-        ));
-
-        $fechasLlenas = [];
-        foreach ($fechasCandidatas as $fRaw) {
-            $fechaStr = Carbon::parse((string) $fRaw)->toDateString();
-            $dow      = Carbon::parse($fechaStr)->dayOfWeek;
-            $limite   = $capPorFecha[$fechaStr] ?? $capPorDiaSemana[$dow] ?? 150;
-
-            $ocupados = (int) ($fichasPorFecha[$fRaw] ?? $fichasPorFecha[$fechaStr] ?? 0)
-                      + (int) ($prePorFecha[$fRaw] ?? $prePorFecha[$fechaStr] ?? 0);
-
-            if ($ocupados >= $limite) {
-                $fechasLlenas[] = $fechaStr;
+            foreach ($preRaw as $k => $tot) {
+                $prePorFecha[Carbon::parse((string) $k)->toDateString()] = (int) $tot;
             }
         }
 
-        return array_values($fechasLlenas);
+        $desbloqueadasLookup = array_flip($fechasDesbloqueadas);
+        $feriadosLookup      = array_flip($feriados);
+        $dowBloqueadosLookup = array_flip($diasBloqueadosSemana);
+
+        $fechasLlenas  = [];
+        $cuposPorFecha = [];
+        $horizonteDias = 60;
+        $cursor        = Carbon::parse($hoyStr)->startOfDay();
+        $horaActualStr = $ahoraSucursal->format('H:i:s');
+
+        for ($i = 0; $i <= $horizonteDias; $i++) {
+            $fStr = $cursor->toDateString();
+            $md   = $cursor->format('m-d');
+            $dow  = $cursor->dayOfWeek;
+
+            /** @var Capacidad|null $cap */
+            $cap        = $puntualesPorDia[$fStr] ?? $semanalesPorDow[$dow] ?? null;
+            $cupoMax    = $cap ? (int) $cap->cupo_maximo : 0;
+            $horaInicio = $cap ? substr((string) $cap->hora_inicio, 0, 5) : '08:00';
+            $horaFin    = $cap ? substr((string) $cap->hora_fin, 0, 5) : '15:30';
+            $horaFinFull = $cap ? (string) $cap->hora_fin : '15:30:00';
+
+            $ocupados    = ($fichasPorFecha[$fStr] ?? 0) + ($prePorFecha[$fStr] ?? 0);
+            $disponibles = max(0, $cupoMax - $ocupados);
+
+            $esDesbloqueado = isset($desbloqueadasLookup[$fStr]);
+            $esBloqueado    = array_key_exists($fStr, $fechasBloqueadas);
+            $esFeriado      = isset($feriadosLookup[$fStr]) || isset($feriadosLookup[$md]);
+            $esInhabilDow   = isset($dowBloqueadosLookup[$dow]);
+
+            $abierto = $cap !== null && ($esDesbloqueado || (
+                (bool) $cap->activo && ! $esBloqueado && ! $esFeriado && ! $esInhabilDow
+            ));
+
+            if ($fStr === $hoyStr && $horaActualStr >= $horaFinFull) {
+                $abierto = false;
+            }
+
+            if ($cupoMax > 0 && $ocupados >= $cupoMax) {
+                $fechasLlenas[] = $fStr;
+                $abierto        = false;
+            }
+
+            $cuposPorFecha[$fStr] = [
+                'abierto'           => $abierto,
+                'cupos_disponibles' => $abierto ? $disponibles : 0,
+                'cupo_maximo'       => $cupoMax,
+                'hora_inicio'       => $horaInicio,
+                'hora_fin'          => $horaFin,
+            ];
+
+            $cursor->addDay();
+        }
+
+        // También marcar fechas llenas más allá de 60 días si existieran reservas futuras
+        $fechasConReservas = array_unique(array_merge(array_keys($fichasPorFecha), array_keys($prePorFecha)));
+        foreach ($fechasConReservas as $fStr) {
+            if (isset($cuposPorFecha[$fStr])) {
+                continue;
+            }
+            $dow     = Carbon::parse($fStr)->dayOfWeek;
+            $cap     = $puntualesPorDia[$fStr] ?? $semanalesPorDow[$dow] ?? null;
+            $cupoMax = $cap ? (int) $cap->cupo_maximo : 150;
+            $ocup    = ($fichasPorFecha[$fStr] ?? 0) + ($prePorFecha[$fStr] ?? 0);
+            if ($ocup >= $cupoMax) {
+                $fechasLlenas[] = $fStr;
+            }
+        }
+
+        return [array_values(array_unique($fechasLlenas)), $cuposPorFecha];
     }
 }

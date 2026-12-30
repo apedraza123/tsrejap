@@ -7,9 +7,9 @@ namespace App\Http\Controllers;
 use App\Http\Requests\StoreOtpRequest;
 use App\Models\EstadoPreReserva;
 use App\Models\PreReserva;
+use App\Models\Sucursal;
 use App\Services\ReenviarOtpService;
 use App\Services\ValidarOtpService;
-use Carbon\Carbon;
 use Illuminate\Database\Eloquent\ModelNotFoundException;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -27,11 +27,15 @@ class OtpController extends Controller
     ) {}
 
     /**
-     * Muestra el formulario para ingresar el código OTP.
+     * Muestra el formulario OTP con temporizadores reales de expiración y cooldown.
      */
     public function mostrar(string $uuid): View|RedirectResponse
     {
-        $preReserva = PreReserva::with(['servicio:id,nombre', 'estado:id,codigo,nombre'])
+        $preReserva = PreReserva::with([
+            'servicio:id,nombre',
+            'estado:id,codigo,nombre',
+            'sucursal:id,nombre,departamento',
+        ])
             ->where('uuid', $uuid)
             ->whereHas('estado', function ($query) {
                 $query->where('codigo', EstadoPreReserva::PENDIENTE_OTP);
@@ -46,11 +50,37 @@ class OtpController extends Controller
                 ->with('error', 'La pre-reserva ha expirado. Debe iniciar una nueva solicitud.');
         }
 
-        return view('otp.otp', compact('preReserva'));
+        $sucursal       = $preReserva->sucursal ?? Sucursal::porDefecto();
+        $ttlMinutes     = (int) config('reservas.otp.ttl_minutes', 5);
+        $resendCooldown = max(0, (int) config('reservas.otp.resend_cooldown', 60));
+
+        $otpRemainingSeconds = $preReserva->otp_expires_at
+            ? max(0, (int) now()->diffInSeconds($preReserva->otp_expires_at, false))
+            : 0;
+
+        $preReservaRemainingSeconds = $preReserva->expires_at
+            ? max(0, (int) now()->diffInSeconds($preReserva->expires_at, false))
+            : 0;
+
+        $resendRemainingSeconds = 0;
+        if ($resendCooldown > 0 && $preReserva->last_otp_sent_at !== null) {
+            $transcurridos = max(0, (int) $preReserva->last_otp_sent_at->diffInSeconds(now(), false));
+            $resendRemainingSeconds = max(0, $resendCooldown - $transcurridos);
+        }
+
+        return view('otp.otp', compact(
+            'preReserva',
+            'sucursal',
+            'ttlMinutes',
+            'resendCooldown',
+            'otpRemainingSeconds',
+            'preReservaRemainingSeconds',
+            'resendRemainingSeconds'
+        ));
     }
 
     /**
-     * Valida el código OTP ingresado por el ciudadano y genera URL firmada temporal del PDF.
+     * Valida el código OTP y redirige a la pantalla firmada de confirmación y descarga.
      */
     public function verificar(StoreOtpRequest $request, string $uuid): RedirectResponse
     {
@@ -66,26 +96,15 @@ class OtpController extends Controller
                     ->withInput();
             }
 
-            $fechaReservaStr = Carbon::parse($resultado['fecha'])->format('Y-m-d');
-
-            $pdfUrl = URL::temporarySignedRoute(
-                'reserva.pdf',
+            $descargaUrl = URL::temporarySignedRoute(
+                'reserva.descarga',
                 now()->addMinutes(30),
-                [
-                    'ficha'  => $resultado['ficha']->id,
-                    'ci'     => $resultado['ci'],
-                    'numero' => $resultado['numeroFicha'],
-                    'fecha'  => $fechaReservaStr,
-                ]
+                ['ficha' => $resultado['ficha']->id]
             );
 
-            return redirect()->route('reserva.index')->with([
-                'success'     => 'La reserva fue creada correctamente.',
-                'numeroFicha' => $resultado['numeroFicha'],
-                'servicio'    => $resultado['servicio'],
-                'fecha'       => $fechaReservaStr,
-                'ci'          => $resultado['ci'],
-                'pdf_url'     => $pdfUrl,
+            return redirect()->to($descargaUrl)->with([
+                'success'           => 'Su reserva fue confirmada exitosamente.',
+                'auto_download_pdf' => true,
             ]);
         } catch (ValidationException $e) {
             return back()

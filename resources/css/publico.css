@@ -1,0 +1,179 @@
+/* ==========================================================================
+   Identidad Institucional Pública — Consejo de la Magistratura
+   Separación estricta de responsabilidades (sin estilos inline en Blade/JS)
+   ========================================================================== */
+
+.tricolor-bar {
+    height: 3px;
+    width: 100%;
+    background: linear-gradient(
+        90deg,
+        #D52B1E 0%,
+        #D52B1E 33.33%,
+        #F9E300 33.33%,
+        #F9E300 66.66%,
+        #007934 66.66%,
+        #007934 100%
+    );
+}
+
+/* Scrollbar compacto para el contenedor escalable de servicios */
+.servicios-scroll {
+    scrollbar-width: thin;
+    scrollbar-color: #9BC8A5 #F2F7F3;
+}
+
+.servicios-scroll::-webkit-scrollbar {
+    width: 6px;
+}
+
+.servicios-scroll::-webkit-scrollbar-track {
+    background: #F2F7F3;
+    border-radius: 9999px;
+}
+
+.servicios-scroll::-webkit-scrollbar-thumb {
+    background-color: #9BC8A5;
+    border-radius: 9999px;
+}
+
+/* Tarjetas seleccionables de servicio */
+.servicio-card {
+    transition: border-color 0.16s ease, background-color 0.16s ease, box-shadow 0.16s ease;
+}
+
+.servicio-card.is-selected {
+    border-color: #458353;
+    background-color: #F2F7F3;
+    box-shadow: 0 0 0 2px rgba(69, 131, 83, 0.2);
+}
+
+.servicio-card.is-selected .servicio-check {
+    background-color: #458353;
+    border-color: #458353;
+    color: #FFFFFF;
+}
+
+/* Indicadores del Wizard de 4 pasos */
+.wizard-step-pill.is-active .wizard-step-num {
+    background-color: #458353;
+    color: #FFFFFF;
+    border-color: #458353;
+}
+
+.wizard-step-pill.is-active .wizard-step-label {
+    color: #26452E;
+    font-weight: 700;
+}
+
+.wizard-step-pill.is-completed .wizard-step-num {
+    background-color: #E1EFE4;
+    color: #2E5437;
+    border-color: #73B080;
+}
+
+.wizard-step-pill.is-completed .wizard-step-label {
+    color: #376943;
+    font-weight: 600;
+}
+
+/* ==========================================================================
+   Calendario Flatpickr — 100% Mobile-First & Paleta Salvia/Arena
+   ========================================================================== */
+.calendario-wrapper .flatpickr-calendar {
+    width: 100% !important;
+    max-width: 100% !important;
+    box-shadow: none !important;
+    border: 1px solid #E2E8F0 !important;
+    border-radius: 0.75rem !important;
+    background: #FFFFFF !important;
+    padding: 0.5rem !important;
+}
+
+.calendario-wrapper .flatpickr-months {
+    padding-bottom: 0.35rem;
+}
+
+.calendario-wrapper .flatpickr-innerContainer,
+.calendario-wrapper .flatpickr-rContainer,
+.calendario-wrapper .flatpickr-days,
+.calendario-wrapper .dayContainer {
+    width: 100% !important;
+    min-width: 100% !important;
+    max-width: 100% !important;
+}
+
+.calendario-wrapper .flatpickr-day {
+    max-width: none !important;
+    flex-basis: 14.2857% !important;
+    height: 42px !important;
+    line-height: 40px !important;
+    border-radius: 0.5rem !important;
+    font-weight: 500;
+    margin: 2px 0;
+}
+
+.calendario-wrapper .flatpickr-day.today {
+    border-color: #B3935B !important;
+}
+
+.calendario-wrapper .flatpickr-day.selected,
+.calendario-wrapper .flatpickr-day.selected:hover,
+.calendario-wrapper .flatpickr-day.selected:focus {
+    background: #458353 !important;
+    border-color: #458353 !important;
+    color: #FFFFFF !important;
+    font-weight: 700;
+}
+
+/* Estados semánticos pintados desde reserva.js con classList (sin style inline) */
+.calendario-wrapper .flatpickr-day.fp-day-lleno,
+.calendario-wrapper .flatpickr-day.fp-day-lleno:hover {
+    background-color: #FEE2E2 !important;
+    border-color: #FCA5A5 !important;
+    color: #991B1B !important;
+}
+
+.calendario-wrapper .flatpickr-day.fp-day-feriado,
+.calendario-wrapper .flatpickr-day.fp-day-feriado:hover {
+    background-color: #FEF3C7 !important;
+    border-color: #FCD34D !important;
+    color: #92400E !important;
+}
+
+.calendario-wrapper .flatpickr-day.fp-day-bloqueado,
+.calendario-wrapper .flatpickr-day.fp-day-bloqueado:hover {
+    background-color: #F1F5F9 !important;
+    border-color: #CBD5E1 !important;
+    color: #64748B !important;
+}
+
+.calendario-wrapper .flatpickr-day.fp-day-desbloqueado {
+    border: 1.5px dashed #458353 !important;
+}
+
+/* Estados visuales dinámicos para etiquetas de estado en Consulta */
+.estado-pill-pendiente {
+    background-color: #FEF3C7;
+    color: #92400E;
+    border: 1px solid #FDE68A;
+}
+
+.estado-pill-atendido {
+    background-color: #E1EFE4;
+    color: #26452E;
+    border: 1px solid #9BC8A5;
+}
+
+.estado-pill-cancelado {
+    background-color: #FEE2E2;
+    color: #991B1B;
+    border: 1px solid #FECACA;
+}
+
+/* Progreso de vigencia OTP */
+.otp-timer-expired {
+    background-color: #FEE2E2;
+    color: #991B1B;
+    border-color: #FCA5A5;
+}

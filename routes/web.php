@@ -48,6 +48,11 @@ Route::get('/reserva/pdf', [PublicReservaController::class, 'exportPDF'])
     ->middleware(['signed', 'throttle:20,1'])
     ->name('reserva.pdf');
 
+Route::get('/reserva/confirmada/{ficha}', [PublicReservaController::class, 'descarga'])
+    ->whereNumber('ficha')
+    ->middleware(['signed', 'throttle:30,1'])
+    ->name('reserva.descarga');
+
 // Flujo único de Verificación OTP para PreReservas
 Route::prefix('reserva/verificacion')
     ->name('otp.')

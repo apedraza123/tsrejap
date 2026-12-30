@@ -37,7 +37,7 @@ class ConsultaService
             ];
         }
 
-        $ficha = Ficha::with(['servicio', 'estado', 'tipoPersona'])
+        $ficha = Ficha::with(['servicio', 'estado', 'tipoPersona', 'sucursal'])
             ->where('persona_id', $persona->id)
             ->orderBy('created_at', 'desc')
             ->first();
@@ -82,7 +82,10 @@ class ConsultaService
             'ficha' => [
                 'numero_ficha'  => $numeroFichaCompleto,
                 'fecha_reserva' => $fechaStr,
+                'hora_atencion' => $ficha->hora_atencion ? substr((string) $ficha->hora_atencion, 0, 5) : null,
                 'servicio'      => $servicioNombre,
+                'sucursal'      => $ficha->sucursal?->nombre ?? 'Oficina Central Cochabamba',
+                'departamento'  => $ficha->sucursal?->departamento ?? 'Cochabamba',
                 'pdf_url'       => $pdfUrl,
             ],
             'estado' => $estado,

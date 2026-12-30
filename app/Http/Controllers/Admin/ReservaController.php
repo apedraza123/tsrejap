@@ -195,8 +195,8 @@ public function exportPDF(Request $request)
         return back()->with('error', 'No se encontró la persona con el CI proporcionado.');
     }
 
-    // 2) Ficha real (trae verify_code)
-    $ficha = \App\Models\Ficha::with(['servicio'])
+    // 2) Ficha real (trae verify_code y sucursal)
+    $ficha = \App\Models\Ficha::with(['servicio', 'sucursal', 'tipoPersona', 'persona.tipoDocumento'])
         ->where('persona_id', $persona->id)
         ->whereDate('fecha_reserva', $request->fecha)
         ->where('numero_ficha', $request->numero)
@@ -240,15 +240,20 @@ $data = [
 
     // 5) Datos para la vista PDF
     $data = [
-        'numeroFicha'     => $ficha->numero_ficha,
+        'ficha'           => $ficha,
+        'sucursal'        => $ficha->sucursal ?? \App\Models\Sucursal::porDefecto(),
+        'numeroFicha'     => $ficha->codigo_completo ?? $ficha->numero_ficha,
         'servicio'        => $ficha->servicio->nombre ?? $request->servicio,
         'fecha'           => $fechaBonita,
+        'hora_atencion'   => $ficha->hora_atencion ? substr((string) $ficha->hora_atencion, 0, 5) : null,
         'nombre_completo' => trim("{$persona->nombre} {$persona->apellido_paterno} {$persona->apellido_materno}"),
+        'tipo_documento'  => $persona->tipoDocumento?->nombre ?? 'CI',
         'ci'              => $persona->ci . ($persona->ci_ext ? " - {$persona->ci_ext}" : ""),
 
         // bloque de autenticación
         'verify_code'     => $ficha->verify_code,
         'verificar_url'   => $verificarUrl,
+        'codigo_apostilla'=> $ficha->codigo_apostilla,
     ];
 
     $pdf = \Barryvdh\DomPDF\Facade\Pdf::loadView('pdf.ficha', $data);

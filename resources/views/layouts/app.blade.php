@@ -1,94 +1,99 @@
 <!DOCTYPE html>
 <html lang="es">
 <head>
-  <script src="https://cdn.jsdelivr.net/npm/sweetalert2@11"></script>
-  <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="csrf-token" content="{{ csrf_token() }}">
-  <title>@yield('title') - Consejo de la Magistratura</title>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="csrf-token" content="{{ csrf_token() }}">
+    <title>@yield('title', 'Reserva de Fichas') — Consejo de la Magistratura</title>
 
-  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/flatpickr/dist/flatpickr.min.css">
-  <link rel="preconnect" href="https://fonts.bunny.net">
-  <link href="https://fonts.bunny.net/css?family=figtree:400,500,600&display=swap" rel="stylesheet" />
-    @vite(['resources/css/app.css', 'resources/css/estilos.css', 'resources/js/app.js'])
+    <link rel="preconnect" href="https://fonts.bunny.net">
+    <link href="https://fonts.bunny.net/css?family=figtree:400,500,600,700&display=swap" rel="stylesheet" />
+
+    @vite(['resources/css/app.css', 'resources/css/publico.css', 'resources/js/app.js'])
 </head>
-<body>
-  <!-- Banner -->
-  <div class="top-banner">
-    <img src="{{ asset('img/menu123.png') }}" alt="Consejo de la Magistratura">
-  </div>
+<body class="bg-institucional-surface text-slate-800 min-h-screen flex flex-col font-sans antialiased overflow-x-hidden">
 
-  <!-- Menú -->
-  <nav class="main-menu">
-    <div class="menu-links">
-      {{-- Corrige el "active": la ruta es /reserva, no "/" --}}
-      <a href="{{ route('reserva.index') }}" class="{{ request()->routeIs('reserva.index') ? 'active' : '' }}">
-        RESERVA
-      </a>
-      <a href="{{ route('consulta.index') }}" class="{{ request()->routeIs('consulta.index') ? 'active' : '' }}">
-        CONSULTA
-      </a>
-      <a href="#acerca">ACERCA DE</a>
-    </div>
+    <header class="bg-institucional-dark text-white shadow-md">
+        <div class="max-w-5xl mx-auto px-4 sm:px-6 py-3.5 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+            <div class="flex flex-col xs:flex-row items-center sm:items-center gap-3 text-center sm:text-left">
+                <a href="{{ route('reserva.index') }}" class="inline-flex items-center focus:outline-none focus:ring-2 focus:ring-salvia-400 rounded-md">
+                    <img
+                        src="{{ asset('images/logo-consejo-magistratura.jpg') }}"
+                        alt="Consejo de la Magistratura"
+                        class="h-12 sm:h-14 w-auto object-contain"
+                    >
+                </a>
 
-    {{-- 🔽 Bloque nuevo: si está autenticado, muestra nombre/rol, botón "Panel" y "Cerrar sesión" --}}
-    <div class="menu-right">
-      @auth
-        @php
-          $user = Auth::user();
-          // Si usas Spatie:
-          $rolRaw = method_exists($user, 'getRoleNames') ? ($user->getRoleNames()->first() ?? '') : '';
-          if (!$rolRaw && isset($user->role)) { $rolRaw = $user->role; } // fallback si guardas role manual
-          $rolMap = [
-            'admin' => 'Administrador', 'administrator' => 'Administrador', 'administrador' => 'Administrador',
-            'operador' => 'Operador', 'operator' => 'Operador'
-          ];
-          $rolBonito = $rolMap[strtolower($rolRaw)] ?? ($rolRaw ?: 'Usuario');
+                <div class="sm:border-l sm:border-white/15 sm:pl-3.5 flex flex-col items-center sm:items-start">
+                    <span class="text-xs uppercase tracking-wider text-arena-300 font-semibold">
+                        Sistema de Reserva de Fichas
+                    </span>
+                    <span class="mt-0.5 inline-flex items-center gap-1.5 rounded-full bg-institucional-header border border-arena-400/30 px-2.5 py-0.5 text-xs font-medium text-arena-200">
+                        <span class="h-1.5 w-1.5 rounded-full bg-salvia-400" aria-hidden="true"></span>
+                        <span>Distrito: <strong id="header-distrito-nombre" class="text-white font-semibold">{{ $sucursal->departamento ?? 'Cochabamba' }}</strong></span>
+                    </span>
+                </div>
+            </div>
 
-          $isAdmin    = strcasecmp($rolBonito, 'Administrador') === 0;
-          $isOperador = strcasecmp($rolBonito, 'Operador') === 0;
-        @endphp
+            <nav aria-label="Navegación pública" class="flex flex-wrap items-center justify-center sm:justify-end gap-2 w-full sm:w-auto">
+                <a
+                    href="{{ route('reserva.index') }}"
+                    class="flex-1 sm:flex-initial text-center min-h-[42px] inline-flex items-center justify-center gap-1.5 px-4 py-2 rounded-lg text-sm font-semibold transition {{ request()->routeIs('reserva.*', 'otp.*') ? 'bg-salvia-600 text-white shadow-sm' : 'bg-white/5 text-slate-200 hover:bg-white/10 hover:text-white' }}"
+                >
+                    Reservar Ficha
+                </a>
 
-        <span class="user-text"><strong>{{ $user->name }}</strong> ({{ $rolBonito }})</span>
+                <a
+                    href="{{ route('consulta.index') }}"
+                    class="flex-1 sm:flex-initial text-center min-h-[42px] inline-flex items-center justify-center gap-1.5 px-4 py-2 rounded-lg text-sm font-semibold transition {{ request()->routeIs('consulta.*') ? 'bg-salvia-600 text-white shadow-sm' : 'bg-white/5 text-slate-200 hover:bg-white/10 hover:text-white' }}"
+                >
+                    Consultar Ficha
+                </a>
 
-        {{-- Enlace rápido a su panel según rol --}}
-        @if($isAdmin)
-          <a href="{{ route('admin.dashboard') }}" class="btn btn-secondary" style="margin-left:10px;">Ir al panel</a>
-        @elseif($isOperador)
-          <a href="{{ route('dashboard.operador') }}" class="btn btn-secondary" style="margin-left:10px;">Ir al panel</a>
-        @endif
+                @auth
+                    @php
+                        $authUser   = Auth::user();
+                        $rolRaw     = method_exists($authUser, 'getRoleNames') ? ($authUser->getRoleNames()->first() ?? '') : ($authUser->role ?? '');
+                        $esAdmin    = in_array(strtolower((string) $rolRaw), ['admin', 'administrator', 'administrador'], true);
+                        $esOperador = in_array(strtolower((string) $rolRaw), ['operador', 'operator'], true);
+                    @endphp
 
-        {{-- Cerrar sesión --}}
-        <div class="menu-logout" style="margin-left:10px;">
-          <form method="POST" action="{{ route('logout') }}">
-            @csrf
-            <button type="submit" class="btn-logout">Cerrar sesión</button>
-          </form>
+                    @if($esAdmin)
+                        <a href="{{ route('admin.dashboard') }}" class="min-h-[42px] inline-flex items-center justify-center px-3 py-2 rounded-lg text-xs font-semibold bg-arena-500/20 text-arena-200 border border-arena-400/40 hover:bg-arena-500/30 transition">
+                            Panel Admin
+                        </a>
+                    @elseif($esOperador)
+                        <a href="{{ route('dashboard.operador') }}" class="min-h-[42px] inline-flex items-center justify-center px-3 py-2 rounded-lg text-xs font-semibold bg-arena-500/20 text-arena-200 border border-arena-400/40 hover:bg-arena-500/30 transition">
+                            Panel Operador
+                        </a>
+                    @endif
+                @endauth
+            </nav>
         </div>
-      @endauth
+        <div class="tricolor-bar" aria-hidden="true"></div>
+    </header>
 
-      @guest
-      <!--  <a href="{{ route('login') }}" class="btn btn-secondary">Iniciar sesión</a>-->
-      @endguest
-    </div>
-  </nav>
+    <main class="flex-1 w-full max-w-4xl mx-auto px-4 sm:px-6 py-6 sm:py-9">
+        @isset($slot)
+            {{ $slot }}
+        @else
+            @yield('content')
+        @endisset
+    </main>
 
-  <main>
-    @yield('content')
-  </main>
+    <footer class="bg-institucional-header text-slate-300 mt-auto">
+        <div class="tricolor-bar" aria-hidden="true"></div>
+        <div class="max-w-5xl mx-auto px-4 sm:px-6 py-5 flex flex-col sm:flex-row items-center justify-between gap-2 text-xs text-slate-400 text-center sm:text-left">
+            <div>
+                <strong class="text-slate-200">Consejo de la Magistratura</strong> · Estado Plurinacional de Bolivia
+            </div>
+            <div>
+                Distrito {{ $sucursal->departamento ?? 'Cochabamba' }} · Atención moderna, eficiente y confiable
+            </div>
+        </div>
+    </footer>
 
-  <!-- Footer -->
-  <footer>
-    <div class="footer-content">
-      <strong>Información</strong>
-      <a href="#">Contacto</a>
-      <a href="#">Acerca de</a>
-    </div>
-  </footer>
-
-  @include('sweetalert::alert')
-
-  <script src="https://cdn.jsdelivr.net/npm/flatpickr"></script>
-  @yield('scripts')
+    @include('sweetalert::alert')
+    @yield('scripts')
 </body>
 </html>
